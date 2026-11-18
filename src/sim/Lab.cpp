@@ -10,34 +10,6 @@ namespace hb
 		constexpr double kDropsPerRun = 120.0;  // drops in the whole distillate
 	}
 
-	const char* TierName(Tier a_tier)
-	{
-		switch (a_tier) {
-		case Tier::Fine:
-			return "Fine";
-		case Tier::Potent:
-			return "Potent";
-		case Tier::Masterwork:
-			return "Masterwork";
-		default:
-			return "Plain";
-		}
-	}
-
-	double TierBonus(Tier a_tier)
-	{
-		switch (a_tier) {
-		case Tier::Fine:
-			return 1.1;
-		case Tier::Potent:
-			return 1.25;
-		case Tier::Masterwork:
-			return 1.5;
-		default:
-			return 1.0;
-		}
-	}
-
 	// ------------------------------------------------------------------ the scoring
 	void HeatLog::Add(double a_temp, double a_dt)
 	{
@@ -65,7 +37,7 @@ namespace hb
 		return hot > cold ? "Boiled hard" : "Barely warm";
 	}
 
-	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key)
+	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus)
 	{
 		Result r;
 		double sum = 0.0, wsum = 0.0;
@@ -78,23 +50,11 @@ namespace hb
 			wsum += a_weights[i];
 		}
 		r.quality = wsum > 0.0 ? sum / wsum : 0.0;
-		if (r.quality >= 0.85) {
-			r.tier = Tier::Masterwork;
-		} else if (r.quality >= 0.65) {
-			r.tier = Tier::Potent;
-		} else if (r.quality >= 0.45) {
-			r.tier = Tier::Fine;
-		} else {
-			r.tier = Tier::Plain;
-		}
+		double share = m::Clamp((r.quality - 0.3) / 0.65, 0.0, 1.0);
 		if (a_key >= 0 && a_key < a_count) {
-			const double k = a_lines[a_key].score;
-			if (k < 0.4) {
-				r.tier = Tier::Plain;
-			} else if (k < 0.85 && r.tier > Tier::Potent) {
-				r.tier = Tier::Potent;
-			}
+			share = m::Min(share, a_lines[a_key].score);
 		}
+		r.bonus = m::Max(0.0, a_maxBonus) * share;
 		return r;
 	}
 
@@ -274,7 +234,7 @@ namespace hb
 		return n;
 	}
 
-	Result Flask::Score() const
+	Result Flask::Score(double a_maxBonus) const
 	{
 		Line   lines[6];
 		double w[6] = { 1.0, 0.6, 0.8, 1.0, 0.8, 1.4 };
@@ -372,6 +332,6 @@ namespace hb
 		}
 		lines[5] = { "The cut", cutWhy, cut };
 
-		return Grade(lines, w, 6, 5);
+		return Grade(lines, w, 6, 5, a_maxBonus);
 	}
 }

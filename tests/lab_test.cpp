@@ -1,4 +1,4 @@
-// Hearthbrew's lab, played by script: a careful alchemist should make Masterwork, a careless one gets the game's own.
+// Hearthbrew's lab, played by script: a careful alchemist earns the whole bonus, a careless one gets the game's own.
 #include "../src/sim/Lab.h"
 
 #include <cmath>
@@ -19,7 +19,7 @@ static int g_fail = 0;
 
 static void Print(const char* a_name, const Result& r)
 {
-	std::printf("%-26s %-10s q %.2f", a_name, TierName(r.tier), r.quality);
+	std::printf("%-26s +%2.0f%%  q %.2f", a_name, r.bonus * 100.0, r.quality);
 	for (int i = 0; i < r.count; ++i) {
 		std::printf(" | %s: %s (%.2f)", r.lines[i].label, r.lines[i].verdict, r.lines[i].score);
 	}
@@ -105,7 +105,7 @@ static void TestBurner()
 }
 
 // The careful alchemist: grinds each to its fineness, simmers, hardest first, waits, steeps, cuts the heart clean
-static Result Careful(const double* h, int n, bool a_print)
+static Result Careful(const double* h, int n, bool a_print, double a_max = kMaxBonus)
 {
 	Bench k(h, n);
 	for (int i = 0; i < n; ++i) {
@@ -140,7 +140,7 @@ static Result Careful(const double* h, int n, bool a_print)
 			k.f.SetVial(k.f.Cloudiness() < 0.02);
 		}
 	}
-	const Result r = k.f.Score();
+	const Result r = k.f.Score(a_max);
 	if (a_print) {
 		Print("careful", r);
 	}
@@ -153,8 +153,9 @@ static void TestCareful()
 	const double three[3] = { 0.5, 1.0, 0.1 };
 	const Result a = Careful(two, 2, true);
 	const Result b = Careful(three, 3, true);
-	CHECK(a.tier == Tier::Masterwork, "careful two-ingredient brew is %s (%.2f)", TierName(a.tier), a.quality);
-	CHECK(b.tier == Tier::Masterwork, "careful three-ingredient brew is %s (%.2f)", TierName(b.tier), b.quality);
+	CHECK(a.bonus > kMaxBonus * 0.95, "careful two-ingredient brew earns +%.0f%% (%.2f)", a.bonus * 100, a.quality);
+	CHECK(b.bonus > kMaxBonus * 0.95, "careful three-ingredient brew earns +%.0f%% (%.2f)", b.bonus * 100, b.quality);
+	CHECK(Careful(two, 2, false, 0.35).bonus > 0.33, "the INI's cap is the most it can earn");
 }
 
 static void TestCareless()
@@ -170,8 +171,7 @@ static void TestCareless()
 	k.Run(120.0);
 	const Result r = k.f.Score();
 	Print("careless", r);
-	CHECK(r.tier == Tier::Plain, "careless brew is %s (%.2f)", TierName(r.tier), r.quality);
-	CHECK(TierBonus(r.tier) == 1.0, "and is the game's own");
+	CHECK(r.bonus == 0.0, "careless brew is the game's own, no less (+%.0f%%)", r.bonus * 100);
 }
 
 static void TestMiddling()
@@ -199,7 +199,7 @@ static void TestMiddling()
 	}
 	const Result r = k.f.Score();
 	Print("caught the heads", r);
-	CHECK(r.tier == Tier::Fine || r.tier == Tier::Potent, "heads in the vial: %s (%.2f)", TierName(r.tier), r.quality);
+	CHECK(r.bonus > kMaxBonus * 0.3 && r.bonus < kMaxBonus * 0.8, "heads in the vial: +%.0f%%", r.bonus * 100);
 	CHECK(r.lines[5].score < 0.85, "the cut shows it: %.2f", r.lines[5].score);
 }
 
@@ -228,7 +228,7 @@ static void TestScorch()
 	}
 	const Result r = k.f.Score();
 	Print("full flame", r);
-	CHECK(r.tier < Tier::Masterwork, "boiling it hard is no masterwork: %s", TierName(r.tier));
+	CHECK(r.bonus < kMaxBonus * 0.7, "boiling it hard costs the bonus: +%.0f%%", r.bonus * 100);
 	CHECK(r.lines[5].score < 0.8, "the cut is muddied: %.2f", r.lines[5].score);
 }
 

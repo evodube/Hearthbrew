@@ -16,21 +16,14 @@
 //   5. Turn the flame up to distil: the first drops off the alembic are cloudy (the heads), then it runs clear
 //      (the heart), then cloudy again (the tails). Slide the vial under for the heart only.
 //
-// Nothing here can make a potion worse than the game's own: the lowest tier is Plain, which is the game's potion.
+// Nothing here can make a potion worse than the game's own: a brew earns a bonus on top of the game's potion, from
+// nothing (the game's own) up to kMaxBonus for a flawless one.
 
 #include "Math.h"
 
 namespace hb
 {
-	enum class Tier
-	{
-		Plain = 0,      // the game's own potion
-		Fine = 1,
-		Potent = 2,
-		Masterwork = 3
-	};
-
-	const char* TierName(Tier a_tier);
+	constexpr double kMaxBonus = 0.20;  // a flawless brew: 20% stronger, longer and dearer than the game's
 
 	// ------------------------------------------------------------------ the scoring
 	struct Line
@@ -42,8 +35,8 @@ namespace hb
 
 	struct Result
 	{
-		Tier   tier = Tier::Plain;
 		double quality = 0.0;  // 0..1, the weighted lines
+		double bonus = 0.0;    // 0..a_maxBonus on top of the game's potion (0.12: 12% stronger)
 		Line   lines[8]{};
 		int    count = 0;
 	};
@@ -144,7 +137,7 @@ namespace hb
 		// Drops since the last call (for sounds and the splashes): how many fell, and how many of them into the vial
 		int    TakeDrops(int& a_intoVial);
 
-		Result Score() const;
+		Result Score(double a_maxBonus = kMaxBonus) const;
 
 	private:
 		Reagent _r[kMax]{};
@@ -159,10 +152,8 @@ namespace hb
 		HeatLog _heat{ kSimmerLo, kSimmerHi };
 	};
 
-	// Puts the weighted lines together into a tier. a_key is the line that says whether there's a potion worth the
-	// name at all: under 0.4 it can be no better than Plain, under 0.85 no better than Potent.
-	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key);
-
-	// How much stronger each tier makes the potion (magnitude and duration), and its price. Plain is 1.
-	double TierBonus(Tier a_tier);
+	// Puts the weighted lines together into a quality and the bonus it earns. A brew needs a quality over 0.3 to earn
+	// anything; from there the bonus climbs to a_maxBonus at 0.95 and over. a_key is the line that says whether
+	// there's a potion worth the name at all: the bonus can't go past that line's own share of it.
+	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus);
 }
