@@ -13,8 +13,9 @@
 //   3. Pour each powder in, a measured dose, hardest first (it needs the longest steep), each once the last has
 //      gone into the water.
 //   4. Keep it at a simmer while it steeps.
-//   5. Turn the flame up to distil: the first drops off the alembic are cloudy (the heads), then it runs clear
-//      (the heart), then cloudy again (the tails). Slide the vial under for the heart only.
+//   5. Seat the alembic's head on the flask's neck and turn the flame up to distil: the first drops off the spout are
+//      cloudy (the heads), then it runs clear (the heart), then cloudy again (the tails). Slide the vial under for
+//      the heart only. (The head is off while the powders go in: nothing distils without it.)
 //
 // A brew earns a rank, which goes in front of the game's name for the potion (Master Poison of Paralysis). Each rank
 // above Failed adds a step of bonus on top of the game's potion, up to kMaxBonus for Master; a Failed brew comes out
@@ -35,6 +36,42 @@ namespace hb
 		Expert = 3,      // three quarters
 		Master = 4       // all of it
 	};
+
+	// ------------------------------------------------------------------ where things are
+	// Game units, z up, the worktop at z = 0; you look at the bench from the front (-y). tools/make_meshes.py makes
+	// Hearthbrew's own things to these; the game's own are fitted into the same spaces.
+	namespace layout
+	{
+		constexpr double kTopW = 70.0, kTopD = 36.0;
+
+		// the ingredients, waiting their turn down the left
+		constexpr double kRackX = -27.0, kRackY0 = 8.0, kRackStep = -5.5;
+
+		// the mortar (its bowl's inside: radius, floor, rim) and the pestle
+		constexpr double kMortarX = -14.0, kMortarY = -2.0;
+		constexpr double kMortarR = 4.2, kMortarIn = 3.0, kMortarFloor = 1.0, kMortarRim = 3.6;
+		constexpr double kPestleLen = 7.0;
+
+		// the dishes the powders wait in, along the front
+		constexpr double kDishY = -12.0, kDishX0 = -5.0, kDishStep = 5.6, kDishR = 2.4;
+
+		// the burner, its knob, the stand over it and the flask on the stand
+		constexpr double kBurnerX = 8.0, kBurnerY = 6.0, kFlameZ = 4.2;
+		constexpr double kKnobX = kBurnerX, kKnobY = kBurnerY - 3.6, kKnobZ = 1.3;
+		constexpr double kFlaskX = kBurnerX, kFlaskY = kBurnerY, kFlaskZ = 6.0;  // its bottom, on the stand
+		constexpr double kBulbR = 4.0, kBulbZ = kFlaskZ + 4.0;                   // the round bulb's middle
+		constexpr double kNeckR = 1.1, kNeckTop = kFlaskZ + 10.5;
+		constexpr double kLiquidZ = kFlaskZ + 3.2;                               // the water's surface
+
+		// the alembic's head on the neck, its pipe down to the spout, and the slop dish under the spout
+		constexpr double kHeadTop = kNeckTop + 3.0;
+		constexpr double kSpoutX = 21.0, kSpoutY = kBurnerY, kSpoutZ = 9.6;
+		constexpr double kSlopR = 3.2;
+
+		// the vial: under the spout, or standing aside in front
+		constexpr double kVialAsideX = kSpoutX, kVialAsideY = -7.0;
+		constexpr double kVialH = 5.0;
+	}
 
 	const char* RankName(Rank a_rank);
 	// What the rank adds to the game's potion: 0.1 is 10% stronger, -0.05 is 5% weaker
@@ -126,8 +163,12 @@ namespace hb
 		Reagent& At(int a_i) { return _r[a_i]; }
 		const Reagent& At(int a_i) const { return _r[a_i]; }
 
-		// Pour from the i-th dish: this much (doses). False once the flask is distilling (it's sealed).
+		// Pour from the i-th dish: this much (doses). False with the alembic's head on (it's sealed).
 		bool   Pour(int a_i, double a_amount);
+		// The alembic's head seated on the neck (true) or lifted off. Lifting it off stops the distilling.
+		void   SetHead(bool a_on) { _head = a_on; if (!a_on) _distilling = false; }
+		bool   HeadOn() const { return _head; }
+		bool   Distilling() const { return _distilling; }
 		bool   AllIn() const;
 
 		// The vial under the spout (true) or the slop dish (false)
@@ -160,7 +201,7 @@ namespace hb
 		int     _n = 0, _added = 0;
 		double  _temp = 0.1;
 		double  _steep = 0.0;
-		bool    _distilling = false, _vial = false;
+		bool    _distilling = false, _vial = false, _head = false;
 		double  _run = 0.0, _dripRate = 0.0, _drip = 0.0;
 		int     _drops = 0, _dropsVial = 0;
 		double  _vHeads = 0.0, _vHeart = 0.0, _vTails = 0.0, _vSmeared = 0.0;

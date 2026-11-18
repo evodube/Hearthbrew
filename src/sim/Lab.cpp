@@ -154,7 +154,7 @@ namespace hb
 
 	bool Flask::Pour(int a_i, double a_amount)
 	{
-		if (_distilling || a_i < 0 || a_i >= _n || a_amount <= 0.0) {
+		if (_head || a_i < 0 || a_i >= _n || a_amount <= 0.0) {
 			return false;
 		}
 		Reagent& r = _r[a_i];
@@ -222,8 +222,8 @@ namespace hb
 			if (AllIn() && _temp >= kSimmerLo && _temp <= kDistil) {
 				_steep = m::Min(1.0, _steep + a_dt / 14.0);
 			}
-			if (AllIn() && _temp > kDistil) {
-				_distilling = true;  // the vapour's reached the alembic: sealed now
+			if (_head && AllIn() && _temp > kDistil) {
+				_distilling = true;  // the vapour's reached the alembic
 			}
 			_dripRate = 0.0;
 			return;

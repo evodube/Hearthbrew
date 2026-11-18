@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""Builds Hearthbrew's own things for the lab: the fallbacks for anything the player's game doesn't have.
+
+    python3 tools/make_meshes.py
+
+Writes assets/meshes/Hearthbrew/*.nif and assets/textures/Hearthbrew/*.dds. The NIF layout (header, node,
+shape, shader and texture-set blocks) is taken from tools/template.nif, a mesh Skyrim Yacht's make_meshes.py wrote
+(itself made the same way, from a vanilla mesh's block layout only); every vertex, triangle and texel is ours.
+Units are game units, z up, matching src/sim/Lab.h (layout).
+
+The lab uses the game's own meshes wherever the player's game has one (src/plugin/Kit.cpp); the ingredients and
+the potion are always their own.
+"""
+import io, math, os, struct, sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from nif import Nif
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "assets")
+TEX = "textures\\Hearthbrew\\"
+rng = np.random.default_rng(11)
+
+
+
+# =================================================================== textures
+def fbm(size, octaves=5, base=4, seed=None, aspect=(1, 1)):
+    """Fractal value noise in 0..1, tiling."""
+    g = np.random.default_rng(seed if seed is not None else rng.integers(1 << 30))
+    h, w = size
+    out = np.zeros((h, w))
+    amp, tot = 1.0, 0.0
+    for o in range(octaves):
+        gh, gw = base * aspect[0] * (2 ** o), base * aspect[1] * (2 ** o)
+        grid = g.random((gh, gw))
+        img = Image.fromarray((grid * 255).astype(np.uint8), "L")
+        # tile by wrapping: pad one cell then crop after resize
+        big = np.pad(grid, ((0, 1), (0, 1)), mode="wrap")
+        img = Image.fromarray((big * 65535).astype(np.uint16).astype(np.int32), "I")
+        up = np.asarray(img.resize((w + w // gw, h + h // gh), Image.BICUBIC), dtype=np.float64)[:h, :w] / 65535.0
+        out += up * amp
+        tot += amp
+        amp *= 0.5
+    out /= tot
+    return (out - out.min()) / (out.max() - out.min() + 1e-9)
+
+
+def to_img(rgb):
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+
+
+def normal_from_height(hgt, strength, spec):
+    dx = (np.roll(hgt, -1, 1) - np.roll(hgt, 1, 1)) * strength
+    dy = (np.roll(hgt, -1, 0) - np.roll(hgt, 1, 0)) * strength
+    n = np.stack([-dx, dy, np.ones_like(hgt)], -1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    rgb = (n * 0.5 + 0.5) * 255
+    a = spec if isinstance(spec, np.ndarray) else np.full(hgt.shape, spec)
+    return Image.fromarray(np.dstack([rgb, a]).clip(0, 255).astype(np.uint8), "RGBA")
+
+
+def dds(path, img, fmt="DXT1"):
+    """A block-compressed DDS (DXT1, or DXT5 with alpha) with mips down to 4 x 4 (as Skyrim Yacht writes them)."""
+    img = img.convert("RGBA")
+    levels = [img]
+    while min(levels[-1].size) > 4:
+        w, h = levels[-1].size
+        levels.append(levels[-1].resize((w // 2, h // 2), Image.LANCZOS))
+    body = b""
+    for m in levels:
+        buf = io.BytesIO()
+        m.save(buf, format="DDS", pixel_format=fmt)
+        body += buf.getvalue()[128:]
+    w, h = img.size
+    top = (w // 4) * (h // 4) * (8 if fmt == "DXT1" else 16)
+    hdr = struct.pack("<4sIIIIIII11I", b"DDS ", 124, 0xA1007, h, w, top, 0, len(levels), *([0] * 11))
+    hdr += struct.pack("<II4sIIIII", 32, 0x4, fmt.encode(), 0, 0, 0, 0, 0)
+    hdr += struct.pack("<IIIII", 0x401008, 0, 0, 0, 0)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(hdr + body)
+
+
+def save_tex(name, rgb, height, strength, spec):
+    out = os.path.join(ROOT, "textures", "Hearthbrew")
+    dds(os.path.join(out, name + ".dds"), to_img(rgb), "DXT1")
+    dds(os.path.join(out, name + "_n.dds"), normal_from_height(height, strength, spec), "DXT5")
+    print("texture", name)
+
+
+def colorize(t, stops):
+    """t in 0..1 -> colour along the stops [(t, (r, g, b)), ...]"""
+    out = np.zeros(t.shape + (3,))
+    for k in range(len(stops) - 1):
+        t0, c0 = stops[k]
+        t1, c1 = stops[k + 1]
+        m = (t >= t0) & (t <= t1)
+        f = ((t - t0) / (t1 - t0 + 1e-9))[m][:, None]
+        out[m] = np.array(c0) * (1 - f) + np.array(c1) * f
+    return out
+
+
+def tex_wood(name, size, base, dark, plank, seed, spec=40):
+    """Planks running along u: grain streaks, a seam between planks every 'plank' of v."""
+    h, w = size
+    n1 = fbm(size, 6, 4, seed, (1, 8)) if False else fbm(size, 6, 3, seed)
+    v = np.linspace(0, 1, h, endpoint=False)[:, None] * np.ones((1, w))
+    u = np.linspace(0, 1, w, endpoint=False)[None, :] * np.ones((h, 1))
+    streak = fbm((h, w // 8), 4, 6, seed + 1)
+    streak = np.asarray(Image.fromarray((streak * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC), dtype=np.float64) / 255.0
+    grain = 0.5 + 0.5 * np.sin((v * 90 + streak * 9.0 + n1 * 2.0) * math.pi)
+    t = np.clip(0.55 * grain + 0.45 * n1, 0, 1)
+    rgb = np.array(dark) * (1 - t[..., None]) + np.array(base) * t[..., None]
+    height = 0.35 * grain + 0.4 * n1
+    if plank:
+        pv = (v * plank) % 1.0
+        seam = np.exp(-((np.minimum(pv, 1 - pv)) / 0.012) ** 2)
+        rgb *= (1 - 0.6 * seam)[..., None]
+        height -= seam * 0.8
+        # each plank a shade of its own
+        idx = np.floor(v * plank).astype(int)
+        shade = 0.88 + 0.24 * np.random.default_rng(seed).random(plank + 1)[idx]
+        rgb *= shade[..., None]
+    save_tex(name, rgb, height, 3.0, spec)
+
+
+def tex_stone(name, size, cells, base, mortar, seed, spec=25):
+    """Irregular blocks (Voronoi) with mortar between."""
+    h, w = size
+    g = np.random.default_rng(seed)
+    pts = g.random((cells, 2)) * [w, h]
+    yy, xx = np.mgrid[0:h, 0:w]
+    best = np.full((h, w), 1e9)
+    second = np.full((h, w), 1e9)
+    owner = np.zeros((h, w), int)
+    for k, (px, py) in enumerate(pts):
+        for ox in (-w, 0, w):
+            for oy in (-h, 0, h):
+                d = np.hypot(xx - px - ox, yy - py - oy)
+                closer = d < best
+                second = np.where(closer, best, np.minimum(second, d))
+                owner = np.where(closer, k, owner)
+                best = np.where(closer, d, best)
+    edge = second - best
+    joint = np.clip(edge / (w / cells ** 0.5 * 0.08), 0, 1)
+    n = fbm(size, 6, 4, seed + 3)
+    shade = 0.8 + 0.35 * g.random(cells)[owner]
+    rgb = np.array(base) * (shade * (0.75 + 0.5 * n))[..., None]
+    rgb = rgb * joint[..., None] + np.array(mortar) * (1 - joint[..., None])
+    height = joint * 0.8 + n * 0.4
+    save_tex(name, rgb, height, 4.0, spec)
+
+
+def tex_noise(name, size, stops, seed, strength=2.0, spec=30, octaves=6, base=4):
+    n = fbm(size, octaves, base, seed)
+    save_tex(name, colorize(n, stops), n, strength, spec)
+    return n
+
+
+# =================================================================== geometry
+def nb(c):
+    return max(0, min(255, int(round((c + 1.0) * 127.5))))
+
+
+def vert(p, uv, n, t, bt):
+    return (struct.pack("<4f", p[0], p[1], p[2], bt[0]) + struct.pack("<e", uv[0]) + struct.pack("<e", uv[1]) +
+            bytes([nb(n[0]), nb(n[1]), nb(n[2]), nb(bt[1])]) + bytes([nb(t[0]), nb(t[1]), nb(t[2]), nb(bt[2])]))
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def norm(v):
+    l = math.sqrt(sum(c * c for c in v)) or 1.0
+    return tuple(c / l for c in v)
+
+
+def sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def add(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def mul(a, s):
+    return (a[0] * s, a[1] * s, a[2] * s)
+
+
+class Mesh:
+    def __init__(self):
+        self.V, self.I = [], []
+
+    def v(self, p, uv, n, t):
+        n = norm(n)
+        t = norm(sub(t, mul(n, dot(t, n)))) if abs(dot(norm(t), n)) < 0.999 else norm(cross(n, (0, 0, 1) if abs(n[2]) < 0.9 else (1, 0, 0)))
+        self.V.append((p, uv, n, t, cross(n, t)))
+        return len(self.V) - 1
+
+    def tri(self, a, b, c):
+        self.I += [a, b, c]
+
+    def quad(self, ps, uvs, n=None, t=None):
+        """Four corners counter-clockwise seen from the front."""
+        if n is None:
+            n = norm(cross(sub(ps[1], ps[0]), sub(ps[3], ps[0])))
+        if t is None:
+            t = norm(sub(ps[1], ps[0]))
+        k = [self.v(p, uv, n, t) for p, uv in zip(ps, uvs)]
+        self.I += [k[0], k[1], k[2], k[0], k[2], k[3]]
+
+    def box(self, x0, x1, y0, y1, z0, z1, uscale=None, faces="xXyYzZ"):
+        """An axis-aligned box; uvs in units / uscale (or 0..1 per face)."""
+        def uv(a, b, la, lb):
+            return (a / uscale, b / uscale) if uscale else ((a - la[0]) / (la[1] - la[0]), (b - lb[0]) / (lb[1] - lb[0]))
+        X, Y, Z = (x0, x1), (y0, y1), (z0, z1)
+        if "Z" in faces:
+            self.quad([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [uv(x0, -y0, X, (-y1, -y0)), uv(x1, -y0, X, (-y1, -y0)), uv(x1, -y1, X, (-y1, -y0)), uv(x0, -y1, X, (-y1, -y0))])
+        if "z" in faces:
+            self.quad([(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], [uv(x0, y1, X, Y), uv(x1, y1, X, Y), uv(x1, y0, X, Y), uv(x0, y0, X, Y)])
+        if "y" in faces:
+            self.quad([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], [uv(x0, -z0, X, (-z1, -z0)), uv(x1, -z0, X, (-z1, -z0)), uv(x1, -z1, X, (-z1, -z0)), uv(x0, -z1, X, (-z1, -z0))])
+        if "Y" in faces:
+            self.quad([(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)], [uv(-x1, -z0, (-x1, -x0), (-z1, -z0)), uv(-x0, -z0, (-x1, -x0), (-z1, -z0)), uv(-x0, -z1, (-x1, -x0), (-z1, -z0)), uv(-x1, -z1, (-x1, -x0), (-z1, -z0))])
+        if "x" in faces:
+            self.quad([(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)], [uv(-y1, -z0, (-y1, -y0), (-z1, -z0)), uv(-y0, -z0, (-y1, -y0), (-z1, -z0)), uv(-y0, -z1, (-y1, -y0), (-z1, -z0)), uv(-y1, -z1, (-y1, -y0), (-z1, -z0))])
+        if "X" in faces:
+            self.quad([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], [uv(y0, -z0, Y, (-z1, -z0)), uv(y1, -z0, Y, (-z1, -z0)), uv(y1, -z1, Y, (-z1, -z0)), uv(y0, -z1, Y, (-z1, -z0))])
+
+    def rounded_box(self, sx, sy, sz, r, n=6, center=(0, 0, 0), noise=0.0, seed=0):
+        """A box with rounded edges (the dice's method), each face mapped 0..1."""
+        g = np.random.default_rng(seed)
+        hs = (sx / 2, sy / 2, sz / 2)
+        e = tuple(max(1e-4, h - r) for h in hs)
+        faces = [((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, 1)), ((0, 1, 0), (-1, 0, 0), (0, 0, 1)),
+                 ((0, -1, 0), (1, 0, 0), (0, 0, 1)), ((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, 0, -1), (1, 0, 0), (0, -1, 0))]
+        wob = {}
+        for nrm, a, b in faces:
+            base = len(self.V)
+            for i in range(n + 1):
+                for j in range(n + 1):
+                    s, t = i / n * 2 - 1, j / n * 2 - 1
+                    p = tuple(nrm[k] * hs[k] + a[k] * s * hs[k] + b[k] * t * hs[k] for k in range(3))
+                    c = tuple(max(-e[k], min(e[k], p[k])) for k in range(3))
+                    d = sub(p, c)
+                    dl = math.sqrt(dot(d, d))
+                    dn = mul(d, 1 / dl) if dl > 1e-9 else nrm
+                    q = add(c, mul(dn, r))
+                    if noise:
+                        key = tuple(round(x, 4) for x in q)
+                        if key not in wob:
+                            wob[key] = 1 + noise * (g.random() - 0.5)
+                        q = mul(q, wob[key])
+                    self.v(add(q, center), ((s * 0.5 + 0.5), 1 - (t * 0.5 + 0.5)), dn, a)
+            for i in range(n):
+                for j in range(n):
+                    p0 = base + i * (n + 1) + j
+                    p1 = base + (i + 1) * (n + 1) + j
+                    p2 = base + (i + 1) * (n + 1) + j + 1
+                    p3 = base + i * (n + 1) + j + 1
+                    self.I += [p0, p1, p2, p0, p2, p3]
+
+    def lathe(self, prof, segs=48, center=(0, 0, 0), urep=1.0, vrep=1.0, axis="z", a0=0.0, a1=2 * math.pi, skip=None):
+        """Sweeps a profile [(r, h), ...] round an axis. The profile runs so the surface faces out on its left."""
+        L = [0.0]
+        for k in range(1, len(prof)):
+            L.append(L[-1] + math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]))
+        tot = L[-1] or 1.0
+        rows = []
+        for i in range(segs + 1):
+            ang = a0 + (a1 - a0) * i / segs
+            ca, sa = math.cos(ang), math.sin(ang)
+            row = []
+            for k, (r, h) in enumerate(prof):
+                k0, k1 = max(0, k - 1), min(len(prof) - 1, k + 1)
+                dr, dh = prof[k1][0] - prof[k0][0], prof[k1][1] - prof[k0][1]
+                nr, nh = dh, -dr  # the profile's normal (to the right of travel in (r, h))
+                if axis == "z":
+                    p = (center[0] + r * ca, center[1] + r * sa, center[2] + h)
+                    nn = (nr * ca, nr * sa, nh)
+                    tt = (-sa, ca, 0)
+                else:  # along x
+                    p = (center[0] + h, center[1] + r * ca, center[2] + r * sa)
+                    nn = (nh, nr * ca, nr * sa)
+                    tt = (0, -sa, ca)
+                if abs(nr) + abs(nh) < 1e-9:
+                    nn = (0, 0, 1) if axis == "z" else (1, 0, 0)
+                row.append(self.v(p, (i / segs * urep, L[k] / tot * vrep), nn, tt))
+            rows.append(row)
+        for i in range(segs):
+            for k in range(len(prof) - 1):
+                if skip and skip(a0 + (a1 - a0) * (i + 0.5) / segs, (prof[k][1] + prof[k + 1][1]) * 0.5):
+                    continue
+                a, b, c, d = rows[i][k], rows[i + 1][k], rows[i + 1][k + 1], rows[i][k + 1]
+                self.I += [a, c, b, a, d, c]
+
+    def cylinder(self, p0, p1, r, segs=16, caps=True, cap_uv_scale=1.0, urep=1.0, wobble=0.0, seed=0):
+        """A cylinder between two points; u along it, v round it."""
+        g = np.random.default_rng(seed)
+        d = sub(p1, p0)
+        L = math.sqrt(dot(d, d))
+        ax = mul(d, 1 / L)
+        a = norm(cross(ax, (0, 0, 1) if abs(ax[2]) < 0.9 else (1, 0, 0)))
+        b = cross(ax, a)
+        rad = [r * (1 + wobble * (g.random() - 0.5)) for _ in range(segs)]
+        rad.append(rad[0])
+        base = len(self.V)
+        for i in range(segs + 1):
+            th = 2 * math.pi * i / segs
+            dirv = add(mul(a, math.cos(th)), mul(b, math.sin(th)))
+            for k, p in enumerate((p0, p1)):
+                self.v(add(p, mul(dirv, rad[i])), (k * urep, i / segs), dirv, ax)
+        for i in range(segs):
+            # p0 ring i, p1 ring i, p1 ring i+1, p0 ring i+1: the quad as two triangles over one diagonal (p0_i - p1_i+1)
+            # (it was two over crossing diagonals, which left holes toward the p0 end: thin rods showed as streaks)
+            q0, q1, q2, q3 = base + 2 * i, base + 2 * i + 1, base + 2 * i + 3, base + 2 * i + 2
+            self.I += [q0, q2, q1, q0, q3, q2]
+        if caps:
+            for k, (p, nn) in enumerate(((p0, mul(ax, -1)), (p1, ax))):
+                c = self.v(p, (0.5, 0.5), nn, a)
+                ring = []
+                for i in range(segs + 1):
+                    th = 2 * math.pi * i / segs
+                    dirv = add(mul(a, math.cos(th)), mul(b, math.sin(th)))
+                    ring.append(self.v(add(p, mul(dirv, rad[i])), (0.5 + 0.5 * math.cos(th) * cap_uv_scale, 0.5 + 0.5 * math.sin(th) * cap_uv_scale), nn, a))
+                for i in range(segs):
+                    if k == 0:
+                        self.I += [c, ring[i + 1], ring[i]]
+                    else:
+                        self.I += [c, ring[i], ring[i + 1]]
+
+    def ellipsoid(self, c, rx, ry, rz, segs=20, rings=12, noise=0.0, seed=0, flatten_bottom=None):
+        g = np.random.default_rng(seed)
+        base = len(self.V)
+        wob = g.random((rings + 1, segs + 1)) if noise else None
+        for i in range(rings + 1):
+            ph = math.pi * i / rings - math.pi / 2
+            for j in range(segs + 1):
+                th = 2 * math.pi * j / segs
+                n = (math.cos(ph) * math.cos(th), math.cos(ph) * math.sin(th), math.sin(ph))
+                k = 1 + (noise * (wob[i][j % segs] - 0.5) if noise else 0)
+                z = rz * n[2] * k
+                if flatten_bottom is not None and z < -flatten_bottom:
+                    z = -flatten_bottom
+                p = (c[0] + rx * n[0] * k, c[1] + ry * n[1] * k, c[2] + z)
+                self.v(p, (j / segs, i / rings), (n[0] / rx, n[1] / ry, n[2] / rz), (-math.sin(th), math.cos(th), 0))
+        for i in range(rings):
+            for j in range(segs):
+                p0 = base + i * (segs + 1) + j
+                p1 = p0 + 1
+                p2 = p0 + segs + 2
+                p3 = p0 + segs + 1
+                self.I += [p0, p1, p2, p0, p2, p3]
+
+    def bounds(self):
+        ps = [v[0] for v in self.V]
+        c = tuple((min(p[k] for p in ps) + max(p[k] for p in ps)) / 2 for k in range(3))
+        r = max(math.sqrt(sum((p[k] - c[k]) ** 2 for k in range(3))) for p in ps)
+        return c, r
+
+    def data(self):
+        return b"".join(vert(*v) for v in self.V), self.I
+
+
+# =================================================================== NIF
+def shader_block(template, texset_ref, spec, gloss):
+    b = bytearray(template)
+    struct.pack_into("<I", b, 0, 0)
+    sf1, sf2 = struct.unpack_from("<II", b, 16)
+    struct.pack_into("<II", b, 16, sf1 & ~0x80, sf2 & ~0x8000)
+    struct.pack_into("<i", b, 40, texset_ref)
+    struct.pack_into("<f", b, 72, float(gloss))
+    struct.pack_into("<3f", b, 76, 1.0, 1.0, 1.0)
+    struct.pack_into("<f", b, 88, float(spec))
+    return bytes(b[:100])
+
+
+def texset_block(paths):
+    paths = list(paths) + [""] * (9 - len(paths))
+    return struct.pack("<I", 9) + b"".join(struct.pack("<I", len(p)) + p.encode() for p in paths)
+
+
+def write_nif(out, root_name, shapes):
+    """shapes: [(name, Mesh, texture name, (spec, gloss))]"""
+    n = Nif(open(os.path.join(HERE, "template.nif"), "rb").read())
+    assert [n.type(i) for i in range(len(n.blocks))][:3] == ["BSFadeNode", "BSInvMarker", "BSXFlags"], "unexpected template"
+    shape_t, shader_t = n.blocks[6], n.blocks[7]
+    vd, = struct.unpack_from("<Q", shape_t, 100)
+    assert (vd & 0xF) * 4 == 28, "the template's vertices must be 28 bytes (position, uv, normal, tangent)"
+    n.shorts = [b"Hearthbrew\x00", b"\x00", b"make_meshes.py\x00"]
+    n.strings = [root_name, "INV", "BSX"] + [s[0] for s in shapes]
+    n.types = ["BSFadeNode", "BSInvMarker", "BSXFlags", "BSTriShape", "BSLightingShaderProperty", "BSShaderTextureSet"]
+    blocks, tidx = [], []
+    child_refs = [3 + 3 * i for i in range(len(shapes))]
+    root = (struct.pack("<iI2i", 0, 2, 1, 2) + struct.pack("<iI", -1, 0x0E) + struct.pack("<3f", 0, 0, 0) +
+            struct.pack("<9f", 1, 0, 0, 0, 1, 0, 0, 0, 1) + struct.pack("<f", 1.0) + struct.pack("<i", -1) +
+            struct.pack("<I", len(shapes)) + b"".join(struct.pack("<i", r) for r in child_refs) + struct.pack("<I", 0))
+    blocks += [root, struct.pack("<i3Hf", 1, 0, 0, 0, 1.0), struct.pack("<iI", 2, 0)]
+    tidx += [0, 1, 2]
+    for k, (name, mesh, tex, (spec, gloss)) in enumerate(shapes):
+        me = 3 + 3 * k
+        head = bytearray(shape_t[:108])
+        struct.pack_into("<i", head, 0, 3 + k)
+        struct.pack_into("<I", head, 12, 0x0E)
+        struct.pack_into("<3f9ff", head, 16, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0)
+        struct.pack_into("<i", head, 68, -1)
+        c, r = mesh.bounds()
+        struct.pack_into("<4f", head, 72, c[0], c[1], c[2], r)
+        struct.pack_into("<iii", head, 88, -1, me + 1, -1)
+        verts, idx = mesh.data()
+        assert len(mesh.V) < 65536, f"{name}: too many vertices ({len(mesh.V)})"
+        data = verts + struct.pack(f"<{len(idx)}H", *idx)
+        shape = bytes(head) + struct.pack("<HHI", len(idx) // 3, len(mesh.V), len(data)) + data + struct.pack("<I", 0)
+        path = tex if "\\" in tex else TEX + tex  # (a path with a folder is one of the game's own textures)
+        blocks += [shape, shader_block(shader_t, me + 2, spec, gloss), texset_block([path + ".dds", path + "_n.dds"])]
+        tidx += [3, 4, 5]
+    n.blocks = [bytearray(b) for b in blocks]
+    n.tidx = tidx
+    n.groups = []
+    n.footer = struct.pack("<II", 1, 0)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "wb").write(n.write())
+    print("wrote", os.path.relpath(out, ROOT), sum(len(s[1].V) for s in shapes), "vertices")
+
+
+WOOD, STONE, IRON, MATTE = (0.3, 20), (0.15, 12), (1.0, 50), (0.1, 8)
+
+
+def nif(name, shapes):
+    write_nif(os.path.join(ROOT, "meshes", "Hearthbrew", name + ".nif"), "Hearthbrew" + name, shapes)
+
+
+
+# =================================================================== the layout, read from src/sim/Lab.h
+def read_layout():
+    """The constants in Lab.h's layout namespace, worked out in order (they refer to each other)."""
+    import re
+    src = open(os.path.join(HERE, "..", "src", "sim", "Lab.h")).read()
+    body = src[src.index("namespace layout"):]
+    body = body[:body.index("\n\t}")]
+    vals = {}
+    for decl in re.findall(r"constexpr double ([^;]+);", body):
+        for part in decl.split(","):
+            name, expr = part.split("=")
+            vals[name.strip()] = eval(expr.strip(), {}, dict(vals))
+    return vals
+
+
+L = read_layout()
+
+
+# =================================================================== textures
+def textures():
+    tex_wood("wood", (512, 512), (176, 132, 88), (118, 82, 50), 0, 2, 45)
+    tex_noise("stone", (512, 512), [(0, (96, 92, 86)), (0.5, (142, 136, 126)), (1, (186, 180, 168))], 3, 2.5, 30)
+    tex_noise("iron", (512, 512), [(0, (38, 36, 34)), (0.6, (66, 63, 60)), (1, (92, 88, 84))], 4, 1.5, 120)
+    tex_noise("brass", (512, 512), [(0, (118, 86, 34)), (0.5, (172, 132, 58)), (1, (214, 176, 96))], 5, 1.0, 200)
+    tex_noise("copper", (512, 512), [(0, (104, 50, 30)), (0.4, (160, 84, 50)), (0.8, (196, 116, 72)), (1, (90, 120, 96))], 6, 1.0, 180)
+    tex_noise("glass", (256, 256), [(0, (200, 214, 214)), (1, (232, 242, 240))], 7, 0.2, 255, 3)
+    tex_noise("water", (256, 256), [(0, (180, 196, 200)), (1, (220, 232, 236))], 8, 0.6, 255, 4)
+    tex_noise("powder", (256, 256), [(0, (170, 160, 140)), (1, (226, 218, 200))], 9, 3.0, 10, 6, 16)
+    tex_noise("soot", (256, 256), [(0, (16, 14, 12)), (1, (52, 46, 40))], 10, 1.0, 10)
+    tex_noise("cork", (256, 256), [(0, (122, 88, 56)), (1, (184, 146, 104))], 11, 3.0, 10, 6, 16)
+
+
+# =================================================================== the lab
+STONE_S, WOOD_S, IRON_S, BRASS_S, GLASS_S, MATTE_S = (0.15, 12), (0.3, 20), (1.0, 50), (1.6, 80), (2.5, 200), (0.1, 8)
+
+
+def circle_profile(cz, r, a0, a1, n):
+    """Points (r, h) round a circle in the profile plane from angle a0 to a1 (0 is straight out, +90 up)."""
+    out = []
+    for i in range(n + 1):
+        a = math.radians(a0 + (a1 - a0) * i / n)
+        out.append((max(0.0, r * math.cos(a)), cz + r * math.sin(a)))
+    return out
+
+
+def lab():
+    # the worktop (a table of the game's stands in for it when there is one)
+    top = Mesh()
+    top.box(-L["kTopW"] / 2, L["kTopW"] / 2, -L["kTopD"] / 2, L["kTopD"] / 2, -2.5, 0, uscale=40.0, faces="Zyxz")
+    nif("Worktop", [("Worktop", top, "textures\\architecture\\farmhouse\\woodwalkway01", WOOD_S)])
+
+    # the mortar: its base at the origin; the pestle: its grinding end at the origin, up along z
+    mortar = Mesh()
+    R, r, fl, rim = L["kMortarR"], L["kMortarIn"], L["kMortarFloor"], L["kMortarRim"]
+    mortar.lathe([(0.0, 0.0), (R - 0.6, 0.0), (R - 0.2, 0.4), (R, rim * 0.7), (R - 0.2, rim), (r + 0.2, rim), (r, rim - 0.5),
+                  (r * 0.85, fl + 0.9), (r * 0.5, fl + 0.12), (0.0, fl)], 48, urep=2.0)
+    nif("Mortar", [("Mortar", mortar, "stone", STONE_S)])
+    pestle = Mesh()
+    pl = L["kPestleLen"]
+    pestle.lathe([(0.0, 0.0), (0.8, 0.12), (1.0, 0.55), (0.85, 1.5), (0.55, pl * 0.42), (0.48, pl * 0.8), (0.62, pl * 0.94), (0.35, pl), (0.0, pl)], 32)
+    nif("Pestle", [("Pestle", pestle, "stone", STONE_S)])
+
+    # a heap of powder (the DLL scales it, and dresses it in its ingredient's own skin)
+    heap = Mesh()
+    heap.ellipsoid((0, 0, 0), 1.0, 1.0, 1.0, 24, 12, noise=0.12, seed=21, flatten_bottom=0.0)
+    nif("Powder", [("Powder", heap, "powder", MATTE_S)])
+
+    # a dish for a ground powder, and the slop dish under the spout
+    dr = L["kDishR"]
+    dish = Mesh()
+    dish.lathe([(0.0, 0.0), (dr * 0.55, 0.0), (dr * 0.92, 0.5), (dr, 1.25), (dr - 0.25, 1.25), (dr * 0.82, 0.6), (dr * 0.5, 0.25), (0.0, 0.22)], 36, urep=2.0)
+    nif("Dish", [("Dish", dish, "wood", WOOD_S)])
+    sr = L["kSlopR"]
+    slop = Mesh()
+    slop.lathe([(0.0, 0.0), (sr * 0.7, 0.0), (sr * 0.95, 0.8), (sr, 2.2), (sr - 0.3, 2.2), (sr * 0.88, 0.9), (sr * 0.6, 0.3), (0.0, 0.28)], 40, urep=2.0)
+    nif("Slop", [("Slop", slop, "wood", WOOD_S)])
+
+    # the burner: a brass oil lamp, its wick at kFlameZ; and its knob (turned about y by the DLL)
+    lamp, wick = Mesh(), Mesh()
+    fz = L["kFlameZ"]
+    lamp.lathe([(0.0, 0.0), (2.6, 0.0), (2.8, 0.35), (2.3, 0.9), (2.7, fz * 0.5), (2.2, fz * 0.75), (0.9, fz * 0.88), (0.6, fz - 0.25), (0.0, fz - 0.25)], 40, urep=2.0)
+    wick.cylinder((0, 0, fz - 0.4), (0, 0, fz), 0.18, 8)
+    # the knob's spindle, from the lamp out to the front, where the knob sits
+    ky = L["kKnobY"] - L["kBurnerY"]
+    lamp.cylinder((0, -2.0, L["kKnobZ"]), (0, ky + 0.4, L["kKnobZ"]), 0.22, 10)
+    nif("Burner", [("Lamp", lamp, "brass", BRASS_S), ("Wick", wick, "soot", MATTE_S)])
+    knob = Mesh()
+    knob.cylinder((0, 0.2, 0), (0, -0.7, 0), 0.75, 18)
+    knob.box(-0.12, 0.12, -0.9, -0.6, 0.2, 0.85)  # the pointer, upright when off
+    nif("Knob", [("Knob", knob, "brass", BRASS_S)])
+    # a little post the knob turns on, for when the burner is the game's own lamp (its base at the origin)
+    post = Mesh()
+    post.box(-0.5, 0.5, -0.5, 0.5, 0.0, 0.25, uscale=2.0)
+    post.cylinder((0, 0, 0.25), (0, 0, L["kKnobZ"]), 0.22, 10)
+    post.cylinder((0, 0, L["kKnobZ"]), (0, 0.25, L["kKnobZ"]), 0.22, 10)
+    nif("KnobPost", [("Post", post, "brass", BRASS_S)])
+
+    # the stand the flask sits on, over the flame (made where it stands)
+    stand = Mesh()
+    bx, by, fz0 = L["kBurnerX"], L["kBurnerY"], L["kFlaskZ"]
+    ring_r = 2.4
+    n = 16
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        stand.cylinder((bx + ring_r * math.cos(a0), by + ring_r * math.sin(a0), fz0 - 0.2), (bx + ring_r * math.cos(a1), by + ring_r * math.sin(a1), fz0 - 0.2), 0.2, 6, caps=False)
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + 0.5
+        stand.cylinder((bx + ring_r * math.cos(a), by + ring_r * math.sin(a), fz0 - 0.2), (bx + 4.6 * math.cos(a), by + 4.6 * math.sin(a), 0.0), 0.2, 6)
+    nif("Stand", [("Stand", stand, "iron", IRON_S)])
+
+    # the flask: a round bulb and a neck (made where it stands), glass; and the water's surface (a unit disk)
+    flask = Mesh()
+    br, nr = L["kBulbR"], L["kNeckR"]
+    top_a = math.degrees(math.acos(nr / br))
+    prof = [(0.0, 0.0)] + circle_profile(br, br, -90, top_a, 28)[1:]
+    prof += [(nr, L["kNeckTop"] - fz0 - 0.3), (nr + 0.25, L["kNeckTop"] - fz0)]
+    flask.lathe(prof, 40, center=(bx, by, fz0))
+    nif("Flask", [("Glass", flask, "glass", GLASS_S)])
+    water = Mesh()
+    c = water.v((0, 0, 0), (0.5, 0.5), (0, 0, 1), (1, 0, 0))
+    ring = [water.v((math.cos(2 * math.pi * i / 48), math.sin(2 * math.pi * i / 48), 0), (0.5 + 0.5 * math.cos(2 * math.pi * i / 48), 0.5 - 0.5 * math.sin(2 * math.pi * i / 48)), (0, 0, 1), (1, 0, 0)) for i in range(49)]
+    for i in range(48):
+        water.I += [c, ring[i], ring[i + 1]]
+    nif("Liquid", [("Liquid", water, "water", (2.0, 120))])
+
+    # the alembic: a copper head on the neck, its pipe running down to the spout (made where it stands)
+    head, pipe = Mesh(), Mesh()
+    nt, ht = L["kNeckTop"], L["kHeadTop"]
+    head.lathe([(nr + 0.35, nt - 0.6), (nr + 0.6, nt), (2.2, nt + 1.2), (2.1, ht - 1.1), (1.2, ht - 0.2), (0.0, ht)], 36, center=(bx, by, 0))
+    sx, sy, sz = L["kSpoutX"], L["kSpoutY"], L["kSpoutZ"]
+    pts = [(bx + 1.9, by, ht - 1.4), (bx + 4.5, by, ht - 2.4), (sx - 1.5, sy, sz + 1.2), (sx, sy, sz + 0.1)]
+    for a, b in zip(pts, pts[1:]):
+        pipe.cylinder(a, b, 0.32, 12)
+    pipe.cylinder((sx, sy, sz + 0.4), (sx, sy, sz - 0.3), 0.26, 12)  # the spout's lip, pointing down
+    nif("Alembic", [("Head", head, "copper", BRASS_S), ("Pipe", pipe, "copper", BRASS_S)])
+
+    # a vial, for a potion with no mesh of its own: glass, its base at the origin; and its cork
+    vial, cork = Mesh(), Mesh()
+    vh = L["kVialH"]
+    vial.lathe([(0.0, 0.0), (1.0, 0.0), (1.15, 0.3), (1.15, vh * 0.62), (0.5, vh * 0.8), (0.42, vh - 0.2), (0.55, vh), (0.0, vh)], 28)
+    cork.cylinder((0, 0, vh - 0.5), (0, 0, vh + 0.45), 0.44, 12)
+    nif("Vial", [("Glass", vial, "glass", GLASS_S), ("Cork", cork, "cork", MATTE_S)])
+    nif("Cork", [("Cork", cork, "cork", MATTE_S)])
+
+
+if __name__ == "__main__":
+    if "--meshes-only" not in sys.argv:
+        textures()
+    lab()

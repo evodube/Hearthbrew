@@ -1,0 +1,360 @@
+// Hearthbrew - brew potions by hand in Skyrim Special Edition.
+// Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
+#include "Potions.h"
+
+#include "Config.h"
+
+namespace Potions
+{
+	namespace
+	{
+		std::mutex g_mtx;
+
+		// the potion the game just brewed, and the ingredients that left the player's pack for it
+		RE::AlchemyItem*                 g_waiting = nullptr;
+		std::vector<RE::IngredientItem*> g_used;
+
+		// the potions that are ours: their created form, their rank, and the game's name for them
+		struct Ours
+		{
+			std::uint8_t rank = 0;
+			std::string  base;
+		};
+		std::map<RE::FormID, Ours> g_ours;
+
+		std::string Lower(std::string a_s)
+		{
+			std::transform(a_s.begin(), a_s.end(), a_s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return a_s;
+		}
+		bool Has(const std::string& a_s, std::initializer_list<const char*> a_ws)
+		{
+			for (const char* w : a_ws) {
+				if (a_s.find(w) != std::string::npos) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool AtAlchemyLab()
+		{
+			auto* ui = RE::UI::GetSingleton();
+			auto  menu = ui ? ui->GetMenu<RE::CraftingMenu>() : RE::GPtr<RE::CraftingMenu>();
+			auto* sub = menu ? menu->GetCraftingSubMenu() : nullptr;
+			auto* f = sub ? sub->furniture : nullptr;
+			if (!f) {
+				return false;
+			}
+			const auto bench = f->workBenchData.benchType.get();
+			return bench == RE::TESFurniture::WorkBenchData::BenchType::kAlchemy || bench == RE::TESFurniture::WorkBenchData::BenchType::kAlchemyExperiment;
+		}
+
+		std::function<void()> g_onBrewed;
+
+		void Brewed(RE::AlchemyItem* a_potion)
+		{
+			{
+				std::lock_guard lk(g_mtx);
+				if (g_waiting == a_potion) {
+					return;  // (the crafting event and the pack's both say so)
+				}
+				g_waiting = a_potion;
+			}
+			spdlog::info("Brewed {} ({:08X})", a_potion->GetName() ? a_potion->GetName() : "?", a_potion->GetFormID());
+			// a frame later: every ingredient's taken from the pack by then
+			SKSE::GetTaskInterface()->AddTask([] {
+				if (g_onBrewed) {
+					g_onBrewed();
+				}
+			});
+		}
+
+		class CraftWatch final : public RE::BSTEventSink<RE::ItemCrafted::Event>
+		{
+		public:
+			RE::BSEventNotifyControl ProcessEvent(const RE::ItemCrafted::Event* a_e, RE::BSTEventSource<RE::ItemCrafted::Event>*) override
+			{
+				auto* potion = a_e && a_e->item ? a_e->item->As<RE::AlchemyItem>() : nullptr;
+				if (potion && !potion->IsFood() && Config::Get().enabled && AtAlchemyLab()) {
+					Brewed(potion);
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+
+		class PackWatch final : public RE::BSTEventSink<RE::TESContainerChangedEvent>
+		{
+		public:
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_e, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+			{
+				constexpr RE::FormID kPlayer = 0x14;
+				if (!a_e || !Config::Get().enabled || (a_e->oldContainer != kPlayer && a_e->newContainer != kPlayer)) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				auto* form = RE::TESForm::LookupByID(a_e->baseObj);
+				if (!form || !AtAlchemyLab()) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				if (a_e->oldContainer == kPlayer && a_e->newContainer == 0) {
+					if (auto* ing = form->As<RE::IngredientItem>()) {
+						std::lock_guard lk(g_mtx);
+						if (std::find(g_used.begin(), g_used.end(), ing) == g_used.end()) {
+							g_used.push_back(ing);
+						}
+					}
+				} else if (a_e->newContainer == kPlayer && a_e->oldContainer == 0) {
+					// a potion that appears in the pack at the lab: brewed (in case the crafting event didn't come)
+					if (auto* potion = form->As<RE::AlchemyItem>(); potion && potion->IsDynamicForm() && !potion->IsFood() && !g_ours.count(potion->GetFormID())) {
+						Brewed(potion);
+					}
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+
+		void Colour(RE::AlchemyItem* a_p, float (&a_out)[3])
+		{
+			auto set = [&](float r, float g, float b) {
+				a_out[0] = r, a_out[1] = g, a_out[2] = b;
+			};
+			set(0.78f, 0.52f, 0.16f);  // amber
+			auto*             e = a_p ? a_p->GetCostliestEffectItem() : nullptr;
+			const std::string n = Lower(e && e->baseEffect && e->baseEffect->GetName() ? e->baseEffect->GetName() : "");
+			if (a_p && a_p->IsPoison()) {
+				set(0.36f, 0.52f, 0.14f);
+			}
+			if (Has(n, { "health", "heal" })) {
+				set(0.74f, 0.1f, 0.08f);
+			} else if (Has(n, { "magicka" })) {
+				set(0.14f, 0.3f, 0.82f);
+			} else if (Has(n, { "stamina" })) {
+				set(0.24f, 0.66f, 0.2f);
+			} else if (Has(n, { "fire", "flame" })) {
+				set(0.92f, 0.42f, 0.08f);
+			} else if (Has(n, { "frost", "cold" })) {
+				set(0.62f, 0.82f, 0.94f);
+			} else if (Has(n, { "shock", "lightning" })) {
+				set(0.5f, 0.42f, 0.9f);
+			} else if (Has(n, { "invisib" })) {
+				set(0.82f, 0.86f, 0.88f);
+			} else if (Has(n, { "paraly" })) {
+				set(0.62f, 0.6f, 0.2f);
+			}
+		}
+
+		std::string Named(int a_rank, const std::string& a_base)
+		{
+			std::string fmt = Config::Get().names[std::clamp(a_rank, 0, 4)];
+			if (const auto at = fmt.find("{name}"); at != std::string::npos) {
+				fmt.replace(at, 6, a_base);
+			}
+			return fmt;
+		}
+	}
+
+	double Hardness(const std::string& a_name)
+	{
+		const auto n = Lower(a_name);
+		// already a powder, or near enough
+		if (Has(n, { "dust", "bone meal", "ash", "salt", "powder", "sand", "pollen", "ectoplasm", "oil" })) {
+			return Has(n, { "salt" }) ? 0.45 : 0.15;
+		}
+		// the hardest: stones, gems, pearls, teeth, claws, horns, shells
+		if (Has(n, { "pearl", "gem", "crystal", "ore", "stone", "diamond" })) {
+			return 1.0;
+		}
+		if (Has(n, { "tooth", "teeth", "claw", "talon", "tusk", "horn", "fang", "bone" })) {
+			return 0.9;
+		}
+		if (Has(n, { "scale", "shell", "carapace", "chitin", "plate" })) {
+			return 0.8;
+		}
+		if (Has(n, { "root", "bark", "husk", "pod", "seed", "nut", "beak" })) {
+			return 0.7;
+		}
+		// flesh, hide, guts
+		if (Has(n, { "heart", "hide", "skin", "flesh", "tongue", "gland", "eye", "liver", "egg", "tail", "ear", "pelt", "fin" })) {
+			return 0.5;
+		}
+		// mushrooms and the soft middle
+		if (Has(n, { "cap", "mushroom", "fung", "spore", "shroom", "mora", "grass", "moss", "lichen", "cotton", "honeycomb", "jelly", "sac" })) {
+			return 0.35;
+		}
+		// petals, leaves, berries, wings: a coarse grind
+		if (Has(n, { "petal", "flower", "blossom", "leaf", "leaves", "lavender", "thistle", "wort", "bloom", "berr", "grape", "wing", "feather",
+				"rose", "lily", "nightshade", "nirnroot", "spiddal", "stick", "wisp", "thorn", "orchid", "violet" })) {
+			return 0.15;
+		}
+		return 0.5;
+	}
+
+	void OnDataLoaded()
+	{
+		static CraftWatch s_craft;
+		static PackWatch  s_pack;
+		if (auto* src = RE::ItemCrafted::GetEventSource()) {
+			src->AddEventSink(&s_craft);
+		}
+		if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
+			holder->AddEventSink<RE::TESContainerChangedEvent>(&s_pack);
+		}
+		spdlog::info("Watching the alchemy lab");
+	}
+
+	void SetOnBrewed(std::function<void()> a_fn) { g_onBrewed = std::move(a_fn); }
+
+	bool TakeWaiting(Brew& a_out)
+	{
+		std::lock_guard lk(g_mtx);
+		if (!g_waiting) {
+			g_used.clear();
+			return false;
+		}
+		a_out = Brew{};
+		a_out.potion = g_waiting;
+		a_out.name = g_waiting->GetName() ? g_waiting->GetName() : "Potion";
+		a_out.poison = g_waiting->IsPoison();
+		Colour(g_waiting, a_out.colour);
+		for (auto* ing : g_used) {
+			if (static_cast<int>(a_out.ings.size()) >= hb::Flask::kMax) {
+				break;
+			}
+			Ingredient i;
+			i.form = ing;
+			i.name = ing->GetName() ? ing->GetName() : "Ingredient";
+			i.model = ing->GetModel() ? ing->GetModel() : "";
+			i.hardness = Hardness(i.name);
+			a_out.ings.push_back(std::move(i));
+		}
+		g_waiting = nullptr;
+		g_used.clear();
+		spdlog::info("Brewing {} from {} ingredients", a_out.name, a_out.ings.size());
+		return true;
+	}
+
+	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name)
+	{
+		a_name = a_brew.name;
+		auto* plain = a_brew.potion;
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		auto* mgr = RE::BGSCreatedObjectManager::GetSingleton();
+		if (!plain || !pc || !mgr) {
+			return plain;
+		}
+		const auto&  cfg = Config::Get();
+		const double b = hb::RankBonus(a_rank, cfg.maxBonus / 100.0, cfg.failedPenalty / 100.0);
+		const float  k = static_cast<float>(1.0 + b);
+		const int    rank = static_cast<int>(a_rank);
+
+		// the same effects, as much stronger and longer as the rank earned (and a hair's difference of their own in
+		// the magnitude, too small to show, so the game never takes one for its own potion of the same strength)
+		RE::BSTArray<RE::Effect> effects;
+		for (auto* e : plain->effects) {
+			if (!e || !e->baseEffect) {
+				continue;
+			}
+			// (built field by field, without the conditions: a copy of those would be freed twice)
+			effects.push_back(RE::Effect());
+			auto& n = effects[effects.size() - 1];
+			n.effectItem = e->effectItem;
+			n.baseEffect = e->baseEffect;
+			n.effectItem.magnitude = e->effectItem.magnitude * k + 0.0001f * static_cast<float>(rank + 1);
+			if (e->effectItem.duration > 0) {
+				n.effectItem.duration = static_cast<std::uint32_t>((std::max)(1L, std::lround(e->effectItem.duration * k)));
+			}
+			n.cost = e->cost * k;
+		}
+		if (effects.empty()) {
+			return plain;
+		}
+		RE::AlchemyItem* made = nullptr;
+		if (plain->IsPoison()) {
+			RE::BSTSmartPointer<RE::AlchemyItem> out;
+			made = mgr->AddPoison(out, effects);
+			if (!made) {
+				made = out.get();
+			}
+		} else {
+			RE::BSTSmartPointer<RE::AlchemyItem, RE::BGSCreatedObjectManager::BSTCreatedObjectSmartPointerPolicy> out;
+			mgr->AddPotion(out, effects);
+			made = out.get();
+		}
+		if (!made || made == plain) {
+			spdlog::warn("Couldn't make the hand-brewed {}: the game's own is kept", a_brew.name);
+			return plain;
+		}
+		a_name = Named(rank, a_brew.name);
+		made->fullName = a_name.c_str();
+		{
+			std::lock_guard lk(g_mtx);
+			g_ours[made->GetFormID()] = { static_cast<std::uint8_t>(rank), a_brew.name };
+		}
+		pc->RemoveItem(plain, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+		pc->AddObjectToContainer(made, nullptr, 1, nullptr);
+		spdlog::info("Gave {} ({:08X}): {} {:+.0f}%, worth {}", a_name, made->GetFormID(), hb::RankName(a_rank), b * 100.0, made->GetGoldValue());
+		return made;
+	}
+
+	void Save(SKSE::SerializationInterface* a_intfc)
+	{
+		std::lock_guard lk(g_mtx);
+		if (!a_intfc->OpenRecord('HBPT', 1)) {
+			return;
+		}
+		const auto n = static_cast<std::uint32_t>(g_ours.size());
+		a_intfc->WriteRecordData(n);
+		for (const auto& [id, o] : g_ours) {
+			a_intfc->WriteRecordData(id);
+			a_intfc->WriteRecordData(o.rank);
+			const auto len = static_cast<std::uint16_t>((std::min)(o.base.size(), std::size_t{ 512 }));
+			a_intfc->WriteRecordData(len);
+			a_intfc->WriteRecordData(o.base.data(), len);
+		}
+	}
+
+	void Load(SKSE::SerializationInterface* a_intfc)
+	{
+		std::lock_guard lk(g_mtx);
+		g_ours.clear();
+		std::uint32_t type = 0, version = 0, length = 0;
+		while (a_intfc->GetNextRecordInfo(type, version, length)) {
+			if (type != 'HBPT') {
+				continue;
+			}
+			std::uint32_t n = 0;
+			a_intfc->ReadRecordData(n);
+			for (std::uint32_t i = 0; i < n; ++i) {
+				RE::FormID   id = 0, fixed = 0;
+				std::uint8_t rank = 0;
+				std::uint16_t len = 0;
+				a_intfc->ReadRecordData(id);
+				a_intfc->ReadRecordData(rank);
+				a_intfc->ReadRecordData(len);
+				std::string base(len, '\0');
+				if (len) {
+					a_intfc->ReadRecordData(base.data(), len);
+				}
+				if (!a_intfc->ResolveFormID(id, fixed)) {
+					continue;
+				}
+				auto* p = RE::TESForm::LookupByID<RE::AlchemyItem>(fixed);
+				if (!p) {
+					continue;  // (gone: drunk, sold, dropped)
+				}
+				const auto name = Named(rank, base);
+				p->fullName = name.c_str();
+				g_ours[fixed] = { rank, base };
+			}
+		}
+		spdlog::info("Hand-brewed potions in this save: {}", g_ours.size());
+	}
+
+	void Revert()
+	{
+		std::lock_guard lk(g_mtx);
+		g_ours.clear();
+		g_waiting = nullptr;
+		g_used.clear();
+	}
+}

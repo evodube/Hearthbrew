@@ -1,0 +1,49 @@
+// Hearthbrew - brew potions by hand in Skyrim Special Edition.
+// Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
+#pragma once
+
+#include "../sim/Lab.h"
+
+// The potions: what the game just brewed, the ingredients that went into it, and the hand-brewed potion that takes its
+// place.
+//
+// The game brews as it always does (your skill, perks and Fortify Alchemy, the ingredients used up, the effects learnt,
+// the skill raised). Brewing it by hand then swaps that potion for one of the same effects, as much stronger and longer
+// as the rank earned (or weaker, if it Failed), made the way the game makes its own potions so it's kept in the save
+// like any brewed potion, and named for its rank ("Master Poison of Paralysis"). Quick Brew leaves the game's own.
+namespace Potions
+{
+	struct Ingredient
+	{
+		RE::IngredientItem* form = nullptr;
+		std::string         name;
+		std::string         model;     // meshes\-relative
+		double              hardness = 0.5;  // 0 a petal .. 1 a bone (how fine it grinds, how long it steeps)
+	};
+
+	struct Brew
+	{
+		RE::AlchemyItem*        potion = nullptr;  // what the game made
+		std::string             name;              // its name
+		bool                    poison = false;
+		std::vector<Ingredient> ings;              // what went into it (two or three)
+		float                   colour[3]{ 0.8f, 0.3f, 0.25f };  // the brew's colour in the flask
+	};
+
+	void OnDataLoaded();  // starts watching the alchemy lab
+	void SetOnBrewed(std::function<void()> a_fn);  // called (main thread) a frame after the game brews a potion at a lab
+
+	// The potion the game just brewed at an alchemy lab, and its ingredients; false if there's none waiting
+	bool TakeWaiting(Brew& a_out);
+
+	// Swaps the player's newly brewed potion for the hand-brewed one at a rank; returns what was given (the game's own
+	// if it couldn't be made) and its name
+	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name);
+
+	double Hardness(const std::string& a_name);
+
+	// SKSE co-save: which created potions are ours, and their names
+	void Save(SKSE::SerializationInterface* a_intfc);
+	void Load(SKSE::SerializationInterface* a_intfc);
+	void Revert();
+}

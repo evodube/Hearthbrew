@@ -1,34 +1,33 @@
 # Hearthbrew
 
-Brew potions by hand at Skyrim's alchemy lab. A sibling of Hearthcooking: same renderer, overlay and input, the game's
-own meshes wherever your load order has them.
+Brew potions by hand at Skyrim's alchemy lab, in SE, AE and GOG. A sibling of Hearthcooking: the same renderer,
+overlay and input, and the game's own meshes wherever your load order has them.
 
-Use an alchemy lab and pick your ingredients in the game's own menu as always. Then:
+Brew a potion at an alchemy lab as always: pick the ingredients in the game's own menu and make it. Then:
 
-- **Quick Brew** makes the game's own potion, as if Hearthbrew weren't installed.
-- **Brew by Hand** opens the lab drawn over the paused game, where you make it yourself. How well you brewed it goes
-  in front of its name, from *Failed Poison of Paralysis* to *Master Poison of Paralysis*. Brew it well and it's
-  stronger than the game's own; botch it and a Failed potion comes out a little weaker.
+- **Quick Brew** keeps the game's own potion, as it is.
+- **Brew by Hand** opens the lab, drawn over the paused game, where you make it yourself. How well you brewed it goes
+  in front of its name, from *Failed Poison of Paralysis* to *Master Poison of Paralysis*.
 
-Every ingredient and effect in your game is used as it is (the game's own and any mod's). Hearthbrew only changes how
-strong the potion you make is, never which effects it has.
+The game still does everything it always does (your Alchemy skill, perks and Fortify Alchemy, the ingredients used up,
+the effects learnt, the skill raised); brewing by hand only changes how strong the potion you get is, never which
+effects it has. Every ingredient and effect in your game is used as it is, the game's own and any mod's.
 
 ## Brewing
 
 | Step | What you do | What you read it from |
 | --- | --- | --- |
-| Grind | Turn the pestle round the mortar for each ingredient. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. | The powder in the mortar |
-| Heat | Turn the burner's knob to bring the flask of water to a simmer, and keep it there. | Its bubbles and the vapour in the alembic |
-| Measure and add | Pour a measured dose of each powder into the flask, hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling through the water |
-| Steep | Keep it simmering while it steeps. | The colour deepening |
-| Distil | Turn the flame up. The first drops off the alembic are cloudy (the heads), then it runs clear (the heart), then cloudy again (the tails). Slide the vial under for the clear heart only. Too much flame muddies it. | The drops at the spout |
+| Grind | Drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. Drag the mortar over a dish to tip it out. | The powder in the mortar |
+| Heat | Drag the burner's knob up to bring the flask of water to a simmer, and keep it there. | The bubbles and the steam |
+| Measure and add | Carry each dish over the flask's neck to pour a dose (about two thirds of the dish), hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling into the water |
+| Steep | Keep it at a simmer while it steeps. | The colour deepening |
+| Distil | Click the alembic's head to seat it on the neck, and turn the flame up. The first drops off the spout are cloudy (the heads), then it runs clear (the heart), then cloudy again (the tails). Slide the vial under for the clear heart only. Too much flame muddies it. | The drops at the spout |
+| Stopper | Stopper the vial. | |
 
-There are no gauges: as in Hearthcooking, you read the lab from the lab.
+There are no gauges: as in Hearthcooking, you read the lab from the lab. Right-click puts back what you're holding,
+H shows how to brew, Tab stops brewing (you keep the game's own potion).
 
 ## The ranks
-
-A potion brewed by hand is named for how well it was made; one from Quick Brew keeps the game's own name
-(*Poison of Paralysis*), so you can always tell your own work from the game's.
 
 | Rank | Example | Strength, duration and price |
 | --- | --- | --- |
@@ -37,26 +36,54 @@ A potion brewed by hand is named for how well it was made; one from Quick Brew k
 | Adept | Adept Poison of Paralysis | +10% |
 | Expert | Expert Poison of Paralysis | +15% |
 | Master | Master Poison of Paralysis | +20% |
+| (Quick Brew) | Poison of Paralysis | the game's own |
 
 Each step counts (the grind, the measure, the order, the heat, the steep), and the cut most of all: a potion can rank
-no higher than the clearness of what's in the vial allows. When you stopper the vial, the recipe card shows how each
-step went and the rank it earned. The bonus sits on top of everything the game already does (your Alchemy skill,
-perks, Fortify Alchemy). `MaxBonus` in the INI sets what a Master earns (the other ranks are steps up to it), `FailedPenalty` what a Failed
-brew loses, and
+no higher than the clearness of what's in the vial allows. When you stopper the vial, the card shows how each step
+went and what to do better next time. The bonus sits on top of everything the game already does. `MaxBonus` in the
+INI sets what a Master earns (the other ranks are steps up to it), `FailedPenalty` what a Failed brew loses, and
 `[Names]` the words for each rank.
+
+The hand-brewed potion is made the way the game makes its own brewed potions, so it's kept in your save like any
+other; the SKSE co-save only remembers which ones are ranked, to keep their names.
+
+## The lab's things
+
+The lab uses the game's own meshes wherever your load order has them: the table, the mortar and pestle (the game's is
+one mesh, split by its parts), wooden bowls for the dishes, an oil lamp (or a candle) for the burner, a flask if there
+is one, a bucket for the slop, and clutter at the back (a skull, a candlestick, a jug, a basket). The ingredients are
+drawn from their own meshes, and the vial is the potion's own bottle. They're found when the game starts, by item name
+and mesh file name, and fitted into the space the lab gives each one. Anything not found uses Hearthbrew's own mesh
+(the burner's knob, the stand, the alembic and the flask, if your game has none). `Hearthbrew.log` lists what was
+picked and what else could have been; `[Meshes]` in the INI sets any of them by hand.
 
 ## How it's built
 
 - `src/sim/Lab` - the rules, plain C++ with no game code: the grind, the burner and the flask's heat, the powders going
-  into the water, the steep, the distillate's heads, heart and tails, and the rank it earns. Tested by `tests/lab_test.cpp`,
-  which plays careful and careless alchemists by script.
-- `src/plugin` - the SKSE plugin (to come): the menu over the alchemy lab, the lab scene with Hearthcooking's renderer,
-  and the rank's name and bonus on the potion the game makes.
+  into the water, the steep, the alembic, the distillate's heads, heart and tails, and the rank. Tested by
+  `tests/lab_test.cpp`, which plays careful and careless alchemists by script.
+- `src/plugin` - the SKSE plugin. `Brew` runs the lab and its interface, `Potions` watches the alchemy lab and makes the
+  ranked potions, `Kit` finds the game's meshes for the lab's things, `Scene` and `Render3D` draw the lab with
+  Hearthcooking's renderer.
+- `tools/make_meshes.py` makes Hearthbrew's own meshes and textures (the fallbacks; nothing of Bethesda's ships, and
+  the layout is read from `src/sim/Lab.h`), `tools/make_sounds.py` synthesizes the sounds.
+
+Built by CI on Windows: every push runs the tests and compiles the plugin; running the workflow by hand publishes the
+package to the `dist` branch.
 
 ```
 g++ -std=c++20 -O2 -o build/lab_test tests/lab_test.cpp src/sim/Lab.cpp && ./build/lab_test
 ```
 
-For SE 1.5.97, AE 1.6.x and 1.7.104 (SKSE 2.3.x) on Steam and GOG, one DLL, as Hearthcooking. Not for Skyrim VR.
+Requires SKSE64 and Address Library for SKSE Plugins. SKSE Menu Framework is optional (settings page); everything is
+also in `Hearthbrew.ini`. One DLL for SE 1.5.97, AE 1.6.x and 1.7.104 (SKSE 2.3.x), Steam and GOG, as Hearthcooking.
+No plugin file (ESP) needed. Not for Skyrim VR.
+
+## Credits
+
+- Interface fonts: Barlow Condensed, IM Fell English, Fondamento (SIL Open Font License, see `assets/fonts`).
+- Settings page: SKSE Menu Framework header (MIT).
+- Sounds: pot boiling by TinyWorlds (OpenGameArt, CC0); the rest synthesized by `tools/make_sounds.py`.
+- The renderer, overlay and input plumbing come from Hearthcooking and Skyrim Yacht.
 
 GPL-3.0 (LICENSE.txt).

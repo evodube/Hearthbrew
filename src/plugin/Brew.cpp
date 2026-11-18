@@ -1,0 +1,1895 @@
+// Hearthbrew - brew potions by hand in Skyrim Special Edition.
+// Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
+#include "Brew.h"
+
+#include "Audio.h"
+#include "Config.h"
+#include "Kit.h"
+#include "Overlay.h"
+#include "Potions.h"
+#include "Scene.h"
+#include "Ui.h"
+
+#include "../sim/Lab.h"
+
+namespace Brew
+{
+	namespace
+	{
+		using hb::Quat;
+		using hb::Vec3;
+		namespace L = hb::layout;
+		using namespace Ui;
+
+		constexpr double kPi = 3.14159265358979;
+		constexpr double kCarryZ = 7.0;      // how high things are carried
+		constexpr double kDishFull = 1.5;    // a dish holds this many doses of its powder
+		constexpr double kPourRate = 0.55;   // doses a second, tipped over the flask
+		constexpr double kHeadLift = 5.0;    // the alembic's head, lifted off the neck
+
+		// ---------------------------------------------------------------- small helpers
+		double Clamp(double v, double a, double b) { return v < a ? a : v > b ? b : v; }
+		double Smooth(double t)
+		{
+			t = Clamp(t, 0.0, 1.0);
+			return t * t * (3.0 - 2.0 * t);
+		}
+		float Rand01() { return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX); }
+		float Hash(int a_k, int a_salt = 0)
+		{
+			unsigned h = static_cast<unsigned>(a_k) * 0x9E3779B1u + static_cast<unsigned>(a_salt) * 0x85EBCA77u;
+			h ^= h >> 15;
+			h *= 0x2C1B3C6Du;
+			h ^= h >> 12;
+			return (h & 0xFFFFFF) / 16777216.0f;
+		}
+		Quat RotX(double a) { return Quat::FromAxisAngle({ 1, 0, 0 }, a); }
+		Quat RotY(double a) { return Quat::FromAxisAngle({ 0, 1, 0 }, a); }
+		Quat RotZ(double a) { return Quat::FromAxisAngle({ 0, 0, 1 }, a); }
+
+		// The rotation taking a to b (both unit)
+		Quat FromTo(const Vec3& a_a, const Vec3& a_b)
+		{
+			const Vec3   a = a_a.Normalized(), b = a_b.Normalized();
+			const double d = a.Dot(b);
+			if (d > 0.99999) {
+				return {};
+			}
+			if (d < -0.99999) {
+				const Vec3 ax = std::abs(a.x) < 0.9 ? Vec3{ 1, 0, 0 }.Cross(a) : Vec3{ 0, 1, 0 }.Cross(a);
+				return Quat::FromAxisAngle(ax, kPi);
+			}
+			return Quat::FromAxisAngle(a.Cross(b), std::acos(Clamp(d, -1.0, 1.0)));
+		}
+
+		// A rotation from its matrix (rows)
+		Quat FromRows(const double m[3][3])
+		{
+			Quat         q;
+			const double tr = m[0][0] + m[1][1] + m[2][2];
+			if (tr > 0) {
+				const double s = std::sqrt(tr + 1.0) * 2;
+				q = { 0.25 * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s };
+			} else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+				const double s = std::sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * 2;
+				q = { (m[2][1] - m[1][2]) / s, 0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s };
+			} else if (m[1][1] > m[2][2]) {
+				const double s = std::sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * 2;
+				q = { (m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s };
+			} else {
+				const double s = std::sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * 2;
+				q = { (m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s };
+			}
+			q.Normalize();
+			return q;
+		}
+
+		// ---------------------------------------------------------------- state
+		enum class Phase
+		{
+			Idle,
+			Ask,      // Quick Brew or Brew by Hand
+			Brewing,
+			Result
+		};
+
+		enum class Hold
+		{
+			None,
+			Ingredient,  // carried from the rack to the mortar
+			Pestle,      // grinding
+			Mortar,      // carried to a dish, to tip the powder out
+			Dish,        // carried over the flask, pouring
+			Knob,        // the burner's knob, turned
+			Vial         // slid under the spout or away
+		};
+
+		struct Ing
+		{
+			std::string         name, model;
+			RE::IngredientItem* form = nullptr;
+			Scene::Id           whole = -1;   // its own mesh
+			Scene::Id           powder = -1;  // its powder (in the mortar, then in its dish)
+			enum class At
+			{
+				Rack,
+				Held,
+				Mortar,
+				Dish
+			} at = At::Rack;
+			int    dish = -1;
+			double left = 0.0;  // doses still in its dish
+		};
+
+		struct Props
+		{
+			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, knob = -1, knobPost = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
+					  slop = -1, vial = -1, result = -1;
+			std::vector<Scene::Id> dishes;
+			std::vector<std::pair<Scene::Id, int>> decor;
+			std::array<bool, static_cast<int>(Kit::Role::Count)> game{};  // the game's own mesh (fitted), not ours
+			bool pestleOurs = true;                                        // the pestle is ours (not split from the game's)
+		};
+
+		// Something of the game's, fitted into the space the lab gives it
+		struct Fitting
+		{
+			Scene::Id id = -1;
+			Kit::Role role = Kit::Role::Count;
+			Vec3      at;
+			Vec3      size;
+			double    rotZ = 0;
+			bool      stretch = false;
+		};
+
+		struct Grain
+		{
+			Vec3   p, v;
+			double life = 1.0, age = 0.0, floor = 0.05;
+			float  col[4]{ 1, 1, 1, 1 };
+			float  size = 0.12f;
+			Render3D::Sprite::Kind kind = Render3D::Sprite::Kind::Grain;
+			bool   gravity = true;
+		};
+
+		std::recursive_mutex g_mtx;
+		Phase                g_phase = Phase::Idle;
+		double               g_clock = 0.0;
+		std::string          g_toast;
+		double               g_toastAt = -10.0;
+		bool                 g_help = false, g_confirm = false;
+
+		Potions::Brew          g_brew;
+		std::vector<Ing>       g_ings;
+		std::unique_ptr<hb::Flask> g_flask;
+		hb::Burner             g_burner;
+		Props                  P;
+		std::vector<Fitting>   g_fits;
+		std::vector<Grain>     g_grains;
+
+		// hands
+		Hold   g_hold = Hold::None;
+		int    g_held = -1;     // the ingredient or dish held
+		Vec3   g_carry;         // where the held thing is
+		int    g_inMortar = -1;  // the ingredient in the mortar
+		Vec3   g_pestleTip;
+		double g_travel = 0.0;   // pestle travel since the last grinding sound
+		double g_grabY = 0.0, g_wickAt = 0.0;
+		double g_head = 0.0;     // the alembic's head: 0 lifted .. 1 seated (eased)
+		bool   g_vialUnder = false;
+		Vec3   g_vialAt{ L::kVialAsideX, L::kVialAsideY, 0.0 };
+		double g_pourT = 0.0, g_tipT = 0.0;  // the held dish's tip (0..1, eased), the mortar's
+		double g_pourSound = 0.0;
+		int    g_overDish = -1;  // the dish the carried mortar is over
+		bool   g_overFlask = false;
+
+		// the result
+		hb::Result       g_result;
+		RE::AlchemyItem* g_given = nullptr;
+		std::string      g_givenName;
+		double           g_servedAt = 0.0;
+
+		// UI -> lab
+		enum class Act
+		{
+			ByHand,
+			Quick,
+			Abandon,
+			AbandonYes,
+			AbandonNo,
+			Stopper,
+			Done,
+			Help,
+			Mute
+		};
+		std::vector<Act> g_acts;
+		std::mutex       g_actMtx;
+		void Post(Act a_act)
+		{
+			std::lock_guard lk(g_actMtx);
+			g_acts.push_back(a_act);
+		}
+
+		void Toast(std::string a_text)
+		{
+			g_toast = std::move(a_text);
+			g_toastAt = g_clock;
+		}
+
+		RE::GPtr<RE::CraftingMenu> Crafting()
+		{
+			auto* ui = RE::UI::GetSingleton();
+			return ui ? ui->GetMenu<RE::CraftingMenu>() : RE::GPtr<RE::CraftingMenu>();
+		}
+
+		void ShowCrafting(bool a_show)
+		{
+			if (auto m = Crafting(); m && m->uiMovie) {
+				m->uiMovie->SetVisible(a_show);
+			}
+		}
+
+		// ---------------------------------------------------------------- where things are
+		Vec3   MortarAt() { return { L::kMortarX, L::kMortarY, 0.0 }; }
+		Vec3   DishAt(int a_k) { return { L::kDishX0 + a_k * L::kDishStep, L::kDishY, 0.0 }; }
+		Vec3   RackAt(int a_k) { return { L::kRackX, L::kRackY0 + a_k * L::kRackStep, 0.0 }; }
+		Vec3   MouthAt() { return { L::kFlaskX, L::kFlaskY, L::kNeckTop }; }
+		Vec3   SpoutAt() { return { L::kSpoutX, L::kSpoutY, L::kSpoutZ - 0.4 }; }
+		Vec3   VialUnderAt() { return { L::kSpoutX, L::kSpoutY, 0.0 }; }
+		Vec3   KnobAt() { return { L::kKnobX, L::kKnobY, L::kKnobZ }; }
+		double FloorZ() { return L::kMortarFloor + 0.25; }
+		double LiquidZ() { return L::kLiquidZ - (g_flask ? g_flask->Run() * 2.4 : 0.0); }
+
+		// ---- the game's meshes: how one lies (longest side along x, shortest up) and fitting one into a space
+		struct Lie
+		{
+			Quat   q;
+			Vec3   c;
+			double d[3]{ 1, 1, 1 };  // long, middle, short
+		};
+
+		bool LieOf(Scene::Id a_id, Lie& a_out)
+		{
+			Vec3 mn, mx;
+			if (a_id < 0 || !Scene::Bounds(a_id, mn, mx)) {
+				return false;
+			}
+			const double e[3] = { mx.x - mn.x, mx.y - mn.y, mx.z - mn.z };
+			int          ord[3] = { 0, 1, 2 };
+			std::sort(ord, ord + 3, [&](int a, int b) { return e[a] > e[b]; });
+			double m[3][3]{};
+			for (int r = 0; r < 3; ++r) {
+				m[r][ord[r]] = 1.0;
+			}
+			const double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+			                   m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+			if (det < 0) {
+				for (auto& v : m[1]) {
+					v = -v;
+				}
+			}
+			a_out.q = FromRows(m);
+			a_out.c = { (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, (mn.z + mx.z) * 0.5 };
+			for (int k = 0; k < 3; ++k) {
+				a_out.d[k] = (std::max)(0.05, e[ord[k]]);
+			}
+			return true;
+		}
+
+		struct Pose
+		{
+			Vec3  pos;
+			Quat  q;
+			float s = 1.0f;
+			float w[3]{ 1, 1, 1 };
+		};
+
+		// Fits a mesh's bounds into a box: its base's middle at a_at, a_size across (x, y) and high (z), turned a_rotZ
+		// (and the INI's turn and tilt for it). Uniform: as big as fits. Stretched: exactly the box.
+		bool FitBox(Scene::Id a_id, const Kit::Mesh& a_m, const Vec3& a_at, const Vec3& a_size, double a_rotZ, bool a_stretch, Pose& a_out)
+		{
+			Vec3 mn, mx;
+			if (a_id < 0 || !Scene::Bounds(a_id, mn, mx)) {
+				return false;
+			}
+			const Quat q = RotZ(a_rotZ + a_m.turn * kPi / 180.0) * RotX(a_m.tilt * kPi / 180.0);
+			Vec3       lo{ 1e9, 1e9, 1e9 }, hi{ -1e9, -1e9, -1e9 };
+			for (int c = 0; c < 8; ++c) {
+				const Vec3 v = q.Rotate({ (c & 1) ? mx.x : mn.x, (c & 2) ? mx.y : mn.y, (c & 4) ? mx.z : mn.z });
+				lo = { (std::min)(lo.x, v.x), (std::min)(lo.y, v.y), (std::min)(lo.z, v.z) };
+				hi = { (std::max)(hi.x, v.x), (std::max)(hi.y, v.y), (std::max)(hi.z, v.z) };
+			}
+			const double e[3] = { (std::max)(0.01, hi.x - lo.x), (std::max)(0.01, hi.y - lo.y), (std::max)(0.01, hi.z - lo.z) };
+			const double want[3] = { a_size.x, a_size.y, a_size.z };
+			double       r[3]{}, fit = 1e9, sum = 0;
+			int          n = 0;
+			for (int k = 0; k < 3; ++k) {
+				if (want[k] > 0) {
+					r[k] = want[k] / e[k];
+					fit = (std::min)(fit, r[k]);
+					sum += r[k];
+					++n;
+				}
+			}
+			if (n == 0) {
+				fit = 1.0;
+			}
+			Pose p;
+			p.q = q;
+			if (a_stretch && n > 0) {
+				p.s = 1.0f;
+				for (int k = 0; k < 3; ++k) {
+					p.w[k] = static_cast<float>(want[k] > 0 ? r[k] : sum / n);
+				}
+			} else {
+				p.s = static_cast<float>(fit);
+			}
+			const Vec3 bc{ (lo.x + hi.x) * 0.5 * p.s, (lo.y + hi.y) * 0.5 * p.s, lo.z * p.s };
+			p.pos = a_at - Vec3{ bc.x * p.w[0], bc.y * p.w[1], bc.z * p.w[2] };
+			a_out = p;
+			return true;
+		}
+
+		void Apply(Scene::Id a_id, const Pose& a_p)
+		{
+			Scene::Place(a_id, a_p.pos, a_p.q, a_p.s);
+			Scene::StretchWorld(a_id, a_p.w[0], a_p.w[1], a_p.w[2]);
+			Scene::Hide(a_id, false);
+		}
+
+		bool Game(Kit::Role a_r) { return P.game[static_cast<int>(a_r)]; }
+
+		Scene::Id Ours(const char* a_name)
+		{
+			const auto id = Scene::Add(std::string("Hearthbrew\\") + a_name + ".nif");
+			if (id < 0) {
+				spdlog::warn("Lab: {} didn't load", a_name);
+			}
+			return id;
+		}
+
+		// One of the lab's things: the game's mesh if there is one (and it loads), else ours
+		Scene::Id KitAdd(Kit::Role a_r)
+		{
+			const auto& m = Kit::Get(a_r);
+			P.game[static_cast<int>(a_r)] = false;
+			if (m.vanilla && !m.path.empty()) {
+				const auto id = Scene::Add(m.path);
+				if (id >= 0) {
+					P.game[static_cast<int>(a_r)] = true;
+					Scene::Hide(id, true);  // until it's measured and fitted
+					return id;
+				}
+				spdlog::warn("Lab: the game's {} ({}) didn't load; using ours", Kit::Name(a_r), m.path);
+			}
+			return Scene::Add(Kit::Ours(a_r));
+		}
+
+		// Places a fixed thing: ours exactly where it was made to go, the game's fitted into the same space
+		void Settle(Scene::Id a_id, Kit::Role a_r, const Vec3& a_at, const Vec3& a_size, double a_rotZ, bool a_stretch, const Vec3& a_oursAt)
+		{
+			if (a_id < 0) {
+				return;
+			}
+			if (Game(a_r)) {
+				g_fits.push_back({ a_id, a_r, a_at, a_size, a_rotZ, a_stretch });
+			} else {
+				Scene::Place(a_id, a_oursAt, RotZ(a_rotZ), 1.0f);
+			}
+		}
+
+		void Refit()
+		{
+			for (const auto& f : g_fits) {
+				Pose p;
+				if (FitBox(f.id, f.role == Kit::Role::Count ? Kit::Mesh{} : Kit::Get(f.role), f.at, f.size, f.rotZ, f.stretch, p)) {
+					Apply(f.id, p);
+				}
+			}
+		}
+
+		// A form's alternate textures, as the inventory shows it
+		void Swaps(Scene::Id a_id, RE::TESForm* a_form)
+		{
+			auto* sw = a_id >= 0 && a_form ? a_form->As<RE::TESModelTextureSwap>() : nullptr;
+			if (!sw || !sw->alternateTextures) {
+				return;
+			}
+			for (std::uint32_t i = 0; i < sw->numAlternateTextures; ++i) {
+				const auto& alt = sw->alternateTextures[i];
+				if (!alt.textureSet) {
+					continue;
+				}
+				const char* name = alt.name3D.c_str();
+				Scene::SwapTextures(a_id, name ? name : "", static_cast<int>(alt.index3D), alt.textureSet->textures[0].textureName.c_str(),
+					alt.textureSet->textures[1].textureName.c_str());
+			}
+		}
+
+		// A long thing (the pestle, an ingredient) laid along a direction: its middle at a_mid, a_len long
+		void LayAlong(Scene::Id a_id, const Vec3& a_mid, const Vec3& a_dir, double a_len, double a_spin = 0.0)
+		{
+			Lie lie;
+			if (a_id < 0 || !LieOf(a_id, lie)) {
+				if (a_id >= 0) {
+					Scene::Hide(a_id, true);
+				}
+				return;
+			}
+			const double s = a_len / lie.d[0];
+			const Quat   q = FromTo({ 1, 0, 0 }, a_dir) * RotX(a_spin) * lie.q;
+			Scene::Place(a_id, a_mid - q.Rotate(lie.c) * s, q, static_cast<float>(s));
+			Scene::StretchWorld(a_id, 1.0f, 1.0f, 1.0f);
+			Scene::Hide(a_id, false);
+		}
+
+		// Its thickness laid flat (the shortest side), at a length
+		double LieHeight(Scene::Id a_id, double a_len)
+		{
+			Lie lie;
+			return a_id >= 0 && LieOf(a_id, lie) ? lie.d[2] * a_len / lie.d[0] : 1.0;
+		}
+
+		// ---------------------------------------------------------------- building the lab
+		void BuildLab()
+		{
+			Scene::RemoveAll();
+			P = Props{};
+			g_fits.clear();
+			// the table (the game's, stretched under the bench's space)
+			P.table = KitAdd(Kit::Role::Table);
+			Settle(P.table, Kit::Role::Table, { 0.0, 0.0, -14.0 }, { L::kTopW, L::kTopD, 14.0 }, 0.0, true, {});
+			// the mortar, and its pestle (the game's mortar and pestle are one mesh: split by its parts' names)
+			P.mortar = KitAdd(Kit::Role::Mortar);
+			Settle(P.mortar, Kit::Role::Mortar, MortarAt(), { 2 * L::kMortarR, 2 * L::kMortarR, 0.0 }, 0.0, false, MortarAt());
+			P.pestleOurs = true;
+			if (Game(Kit::Role::Mortar)) {
+				const auto& km = Kit::Get(Kit::Role::Mortar);
+				const auto  names = Scene::ShapeNames(P.mortar);
+				bool        split = false;
+				for (const auto& n : names) {
+					for (const auto& w : km.pestleShapes) {
+						split |= n.find(w) != std::string::npos;
+					}
+				}
+				const auto& kp = Kit::Get(Kit::Role::Pestle);
+				const bool  samePestle = kp.vanilla && _stricmp(kp.path.c_str(), km.path.c_str()) == 0;
+				if (split && samePestle) {
+					Scene::HideShapes(P.mortar, km.pestleShapes);
+					P.pestle = Scene::Add(km.path);
+					if (P.pestle >= 0) {
+						Scene::KeepShapes(P.pestle, km.pestleShapes);
+						P.pestleOurs = false;
+					}
+				} else if (kp.vanilla && !samePestle) {
+					P.pestle = Scene::Add(kp.path);  // a pestle of its own, named in the INI
+					P.pestleOurs = P.pestle < 0;
+				}
+				std::string list;
+				for (const auto& n : names) {
+					list += (list.empty() ? "" : ", ") + n;
+				}
+				spdlog::info("Lab: the game's mortar's parts: {} ({})", list, split ? "its pestle taken out of it" : "no pestle part found: ours is used");
+			}
+			if (P.pestle < 0) {
+				P.pestle = Ours("Pestle");
+			}
+			// the dishes along the front
+			for (int k = 0; k < static_cast<int>(g_brew.ings.size()); ++k) {
+				const auto id = KitAdd(Kit::Role::Dish);
+				Settle(id, Kit::Role::Dish, DishAt(k), { 2 * L::kDishR, 2 * L::kDishR, 0.0 }, 0.0, false, DishAt(k));
+				P.dishes.push_back(id);
+			}
+			// the burner and its knob, the stand, the flask, the water in it, the alembic
+			P.burner = KitAdd(Kit::Role::Burner);
+			Settle(P.burner, Kit::Role::Burner, { L::kBurnerX, L::kBurnerY, 0.0 }, { 5.4, 5.4, L::kFlameZ - 0.2 }, 0.0, false, { L::kBurnerX, L::kBurnerY, 0.0 });
+			P.knob = Ours("Knob");
+			P.knobPost = Ours("KnobPost");
+			Scene::Place(P.knobPost, { L::kKnobX, L::kKnobY, 0.0 }, {}, 1.0f);
+			Scene::Hide(P.knobPost, !Game(Kit::Role::Burner));  // (ours has its spindle; the game's lamp stands apart)
+			P.stand = Ours("Stand");
+			Scene::Place(P.stand, {}, {}, 1.0f);
+			P.liquid = Ours("Liquid");
+			P.flask = KitAdd(Kit::Role::Flask);
+			Settle(P.flask, Kit::Role::Flask, { L::kFlaskX, L::kFlaskY, L::kFlaskZ }, { 2 * L::kBulbR, 2 * L::kBulbR, L::kNeckTop - L::kFlaskZ }, 0.0, true, {});
+			P.alembic = Ours("Alembic");
+			// the slop dish under the spout, and the vial (the potion's own bottle)
+			P.slop = KitAdd(Kit::Role::Slop);
+			Settle(P.slop, Kit::Role::Slop, VialUnderAt() + Vec3{ 0.0, 0.0, 0.0 }, { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 0.0 }, 0.0, false, VialUnderAt());
+			{
+				auto* m = g_brew.potion ? g_brew.potion->As<RE::TESModel>() : nullptr;
+				if (m && m->GetModel() && *m->GetModel()) {
+					P.vial = Scene::Add(m->GetModel());
+					Swaps(P.vial, g_brew.potion);
+				}
+				if (P.vial < 0) {
+					P.vial = Ours("Vial");
+				}
+				Scene::Hide(P.vial, true);
+			}
+			// the clutter at the back
+			static const Vec3 kSpots[] = { { -24.0, 13.0, 0.0 }, { -6.0, 14.0, 0.0 }, { 29.0, 12.0, 0.0 }, { 30.0, -11.0, 0.0 }, { -30.0, -13.0, 0.0 } };
+			const auto&       decor = Kit::Decor();
+			for (int k = 0; k < static_cast<int>(decor.size()) && k < static_cast<int>(std::size(kSpots)); ++k) {
+				const auto id = Scene::Add(decor[k]);
+				if (id >= 0) {
+					Scene::Hide(id, true);
+					g_fits.push_back({ id, Kit::Role::Count, kSpots[k], { 6.5, 6.5, 0.0 }, 0.6 * k, false });
+					P.decor.emplace_back(id, k);
+				}
+			}
+			// the ingredients, on the rack, and their powders
+			for (auto& in : g_ings) {
+				in.whole = in.model.empty() ? -1 : Scene::Add(in.model);
+				Swaps(in.whole, in.form);
+				in.powder = Ours("Powder");
+				Scene::Hide(in.powder, true);
+			}
+		}
+
+		void ResetHands()
+		{
+			g_hold = Hold::None;
+			g_held = -1;
+			g_inMortar = -1;
+			g_pestleTip = MortarAt() + Vec3{ 0.8, 0.4, FloorZ() };
+			g_travel = 0.0;
+			g_head = 0.0;
+			g_vialUnder = false;
+			g_vialAt = { L::kVialAsideX, L::kVialAsideY, 0.0 };
+			g_pourT = g_tipT = 0.0;
+			g_overDish = -1;
+			g_overFlask = false;
+			g_grains.clear();
+		}
+
+		void CloseLab()
+		{
+			Audio::StopAll();
+			Scene::Close();
+			g_phase = Phase::Idle;
+			g_ings.clear();
+			g_flask.reset();
+			g_brew = Potions::Brew{};
+			g_help = g_confirm = false;
+			ShowCrafting(true);
+		}
+
+		void OpenLab()
+		{
+			std::lock_guard lk(g_mtx);
+			if (Scene::IsOpen() || !Config::Get().enabled) {
+				return;
+			}
+			Potions::Brew b;
+			if (!Potions::TakeWaiting(b)) {
+				return;
+			}
+			if (b.ings.size() < 2) {
+				spdlog::warn("Brewed {}, but its ingredients weren't seen: the game's own is kept", b.name);
+				return;
+			}
+			g_brew = std::move(b);
+			g_ings.clear();
+			std::vector<double> hard;
+			for (const auto& in : g_brew.ings) {
+				Ing i;
+				i.name = in.name;
+				i.model = in.model;
+				i.form = in.form;
+				g_ings.push_back(std::move(i));
+				hard.push_back(in.hardness);
+			}
+			g_flask = std::make_unique<hb::Flask>(hard.data(), static_cast<int>(hard.size()));
+			g_burner = hb::Burner{};
+			ShowCrafting(false);
+			Scene::Open();
+			BuildLab();
+			ResetHands();
+			g_clock = 0.0;
+			g_toast.clear();
+			g_toastAt = -10.0;
+			g_help = g_confirm = false;
+			Scene::SetCamera({ -1.0, 0.0, 4.0 }, 84.0f, true);
+			Audio::Ready();
+			g_phase = Config::Get().ask ? Phase::Ask : Phase::Brewing;
+			if (g_phase == Phase::Brewing) {
+				Audio::Play({ "ui_equip", 0.8f });
+			}
+			spdlog::info("At the lab: {} ({})", g_brew.name, g_phase == Phase::Ask ? "asking" : "by hand");
+		}
+
+		// ---------------------------------------------------------------- particles
+		void Spray(const Vec3& a_at, int a_n, const float (&a_col)[4], double a_speed, double a_up, float a_size, double a_floor, bool a_gravity = true,
+			Render3D::Sprite::Kind a_kind = Render3D::Sprite::Kind::Grain, double a_life = 0.9)
+		{
+			for (int k = 0; k < a_n && g_grains.size() < 600; ++k) {
+				Grain g;
+				g.p = a_at + Vec3{ (Rand01() - 0.5) * 0.4, (Rand01() - 0.5) * 0.4, 0.0 };
+				const double a = Rand01() * 2 * kPi;
+				g.v = { std::cos(a) * a_speed * Rand01(), std::sin(a) * a_speed * Rand01(), a_up * (0.5 + Rand01()) };
+				g.life = a_life * (0.6 + 0.8 * Rand01());
+				std::memcpy(g.col, a_col, sizeof(g.col));
+				g.size = a_size * (0.7f + 0.6f * Rand01());
+				g.kind = a_kind;
+				g.gravity = a_gravity;
+				g.floor = a_floor;
+				g_grains.push_back(g);
+			}
+		}
+
+		// ---------------------------------------------------------------- serving
+		void Serve()
+		{
+			if (g_phase != Phase::Brewing || !g_flask) {
+				return;
+			}
+			const auto& cfg = Config::Get();
+			g_result = g_flask->Score(cfg.maxBonus / 100.0, cfg.failedPenalty / 100.0);
+			g_given = Potions::Give(g_brew, g_result.rank, g_givenName);
+			g_phase = Phase::Result;
+			g_servedAt = g_clock;
+			g_hold = Hold::None;
+			Audio::SetLoop("loop_flame", 0.0f);
+			Audio::SetLoop("loop_simmer", 0.0f);
+			Audio::SetLoop("loop_boil", 0.0f);
+			Audio::Play({ "cork", 0.9f });
+			Audio::Play({ g_result.rank == hb::Rank::Failed ? "fizzle" : "done", 0.9f });
+			spdlog::info("Stoppered {}: {} (quality {:.2f})", g_givenName, hb::RankName(g_result.rank), g_result.quality);
+			// the potion, stood on the bench in front of you
+			if (P.result >= 0) {
+				Scene::Remove(P.result);
+			}
+			auto* m = g_given ? g_given->As<RE::TESModel>() : nullptr;
+			if (m && m->GetModel() && *m->GetModel()) {
+				P.result = Scene::Add(m->GetModel());
+				Swaps(P.result, g_given);
+				if (P.result >= 0) {
+					Scene::Hide(P.result, true);
+					g_fits.push_back({ P.result, Kit::Role::Count, { 4.0, -10.0, 0.0 }, { 0.0, 0.0, 7.5 }, 0.3, false });
+				}
+			}
+			Scene::Hide(P.vial, true);
+			Scene::SetCamera({ 4.0, -8.0, 4.0 }, 46.0f);
+		}
+
+		// ---------------------------------------------------------------- picking
+		bool NearScreen(const Vec3& a_p, float a_mx, float a_my, double a_r, float a_minPx = 16.0f)
+		{
+			float sx = 0, sy = 0;
+			if (!Scene::Project(a_p, sx, sy)) {
+				return false;
+			}
+			const float r = (std::max)(S(a_minPx), static_cast<float>(a_r) * Scene::PixelsPerUnit(a_p));
+			return std::hypot(sx - a_mx, sy - a_my) <= r;
+		}
+
+		bool OnPlane(float a_mx, float a_my, double a_z, double& a_x, double& a_y) { return Scene::Unproject(a_mx, a_my, a_z, a_x, a_y); }
+
+		Vec3 PestleTop() { return g_pestleTip + Vec3{ 0.25, 0.15, 1.0 }.Normalized() * L::kPestleLen; }
+		Vec3 HeadAt() { return { L::kFlaskX, L::kFlaskY, L::kHeadTop - 1.0 + (1.0 - g_head) * kHeadLift }; }
+
+		bool OverMortar(float mx, float my) { return NearScreen(MortarAt() + Vec3{ 0, 0, L::kMortarRim * 0.6 }, mx, my, L::kMortarR + 0.5, 40.0f); }
+		int  DishUnder(float mx, float my)
+		{
+			for (int k = 0; k < static_cast<int>(P.dishes.size()); ++k) {
+				if (NearScreen(DishAt(k) + Vec3{ 0, 0, 0.8 }, mx, my, L::kDishR + 0.8, 32.0f)) {
+					return k;
+				}
+			}
+			return -1;
+		}
+		int IngInDish(int a_dish)
+		{
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				if (g_ings[i].at == Ing::At::Dish && g_ings[i].dish == a_dish) {
+					return i;
+				}
+			}
+			return -1;
+		}
+		bool OverMouth(float mx, float my) { return NearScreen(MouthAt() + Vec3{ 0, 0, 1.0 }, mx, my, 3.2, 44.0f); }
+
+		void Grab(float mx, float my)
+		{
+			if (g_phase != Phase::Brewing || !g_flask) {
+				return;
+			}
+			// the knob
+			if (NearScreen(KnobAt(), mx, my, 1.2, 24.0f)) {
+				g_hold = Hold::Knob;
+				g_grabY = my;
+				g_wickAt = g_burner.Wick();
+				return;
+			}
+			// the vial
+			if (NearScreen(g_vialAt + Vec3{ 0, 0, L::kVialH * 0.5 }, mx, my, 1.8, 26.0f)) {
+				g_hold = Hold::Vial;
+				g_flask->SetVial(false);
+				g_vialUnder = false;
+				Audio::Take("clink_", 0.5f);
+				return;
+			}
+			// the alembic's head: seated or lifted with a click
+			if (NearScreen(HeadAt(), mx, my, 2.4, 30.0f)) {
+				const bool on = !g_flask->HeadOn();
+				if (on && !g_flask->AllIn()) {
+					Toast("Every powder goes in before the head is seated");
+					return;
+				}
+				g_flask->SetHead(on);
+				Audio::Take("clink_", 0.7f);
+				return;
+			}
+			// the pestle (by its handle, or anywhere in the mortar with something in it)
+			if (NearScreen(PestleTop(), mx, my, 1.4, 26.0f) || (g_inMortar >= 0 && NearScreen(MortarAt() + Vec3{ 0, 0, FloorZ() }, mx, my, L::kMortarIn, 30.0f))) {
+				g_hold = Hold::Pestle;
+				return;
+			}
+			// a dish with powder in it
+			if (const int d = DishUnder(mx, my); d >= 0) {
+				const int i = IngInDish(d);
+				if (i >= 0 && g_ings[i].left > 0.02) {
+					if (g_flask->HeadOn()) {
+						Toast("Lift the alembic's head off to pour");
+						return;
+					}
+					g_hold = Hold::Dish;
+					g_held = d;
+					g_carry = DishAt(d) + Vec3{ 0, 0, kCarryZ };
+					Audio::Take("clink_", 0.4f);
+					return;
+				}
+			}
+			// an ingredient on the rack
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				if (g_ings[i].at == Ing::At::Rack && NearScreen(RackAt(i) + Vec3{ 0, 0, 1.0 }, mx, my, 2.6, 30.0f)) {
+					if (g_inMortar >= 0) {
+						Toast("Tip the mortar out into a dish first");
+						return;
+					}
+					g_hold = Hold::Ingredient;
+					g_held = i;
+					g_ings[i].at = Ing::At::Held;
+					g_carry = RackAt(i) + Vec3{ 0, 0, kCarryZ };
+					return;
+				}
+			}
+			// the mortar, with a powder in it: carried to a dish
+			if (g_inMortar >= 0 && OverMortar(mx, my)) {
+				g_hold = Hold::Mortar;
+				g_carry = MortarAt();
+				return;
+			}
+		}
+
+		void Drop(float mx, float my)
+		{
+			switch (g_hold) {
+			case Hold::Ingredient:
+				if (g_held >= 0) {
+					auto& in = g_ings[g_held];
+					if (OverMortar(mx, my) && g_inMortar < 0) {
+						in.at = Ing::At::Mortar;
+						g_inMortar = g_held;
+						g_pestleTip = MortarAt() + Vec3{ 0.8, 0.4, FloorZ() };
+						Audio::Take("clink_", 0.6f);
+					} else {
+						in.at = Ing::At::Rack;
+					}
+				}
+				break;
+			case Hold::Mortar:
+				if (g_overDish >= 0 && g_inMortar >= 0 && IngInDish(g_overDish) < 0) {
+					auto& in = g_ings[g_inMortar];
+					in.at = Ing::At::Dish;
+					in.dish = g_overDish;
+					in.left = kDishFull;
+					const float col[4] = { 0.72f, 0.66f, 0.56f, 1.0f };
+					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 24, col, 1.0, -1.0, 0.08f, 0.9);
+					Audio::Take("pour_", 0.7f);
+					g_inMortar = -1;
+				} else if (g_overDish >= 0) {
+					Toast("That dish already has a powder in it");
+				}
+				break;
+			case Hold::Knob:
+				Audio::Take("knob_", 0.6f);
+				break;
+			case Hold::Vial:
+				{
+					const Vec3 u = VialUnderAt();
+					g_vialUnder = std::hypot(g_vialAt.x - u.x, g_vialAt.y - u.y) < 4.5;
+					g_vialAt = g_vialUnder ? u : Vec3{ L::kVialAsideX, L::kVialAsideY, 0.0 };
+					g_flask->SetVial(g_vialUnder);
+					Audio::Take("clink_", 0.6f);
+				}
+				break;
+			default:
+				break;
+			}
+			g_hold = Hold::None;
+			g_held = -1;
+			g_overDish = -1;
+		}
+
+		void Carry(float mx, float my, double dt)
+		{
+			double x = 0, y = 0;
+			switch (g_hold) {
+			case Hold::Ingredient:
+				if (OnPlane(mx, my, kCarryZ, x, y)) {
+					g_carry = { x, y, kCarryZ };
+				}
+				break;
+			case Hold::Mortar:
+				if (OnPlane(mx, my, 3.0, x, y)) {
+					g_carry = { x, y, 3.0 };
+				}
+				g_overDish = DishUnder(mx, my);
+				break;
+			case Hold::Dish:
+				if (OnPlane(mx, my, kCarryZ + 6.0, x, y)) {
+					g_carry = { x, y, kCarryZ + 6.0 };
+				}
+				break;
+			case Hold::Knob:
+				g_burner.SetWick(g_wickAt + (g_grabY - my) * 0.0035 / (std::max)(0.3f, g_ui));
+				break;
+			case Hold::Vial:
+				if (OnPlane(mx, my, 0.0, x, y)) {
+					g_vialAt = { Clamp(x, L::kSpoutX - 6.0, L::kSpoutX + 6.0), Clamp(y, L::kVialAsideY - 2.0, L::kSpoutY + 2.0), 0.0 };
+				}
+				break;
+			case Hold::Pestle:
+				if (OnPlane(mx, my, FloorZ(), x, y)) {
+					Vec3         want{ x, y, FloorZ() };
+					const Vec3   c = MortarAt() + Vec3{ 0, 0, FloorZ() };
+					Vec3         d = want - c;
+					const double r = std::hypot(d.x, d.y), lim = L::kMortarIn - 0.9;
+					if (r > lim) {
+						d = d * (lim / r);
+					}
+					const Vec3   next = c + Vec3{ d.x, d.y, 0.0 };
+					const double moved = std::hypot(next.x - g_pestleTip.x, next.y - g_pestleTip.y);
+					g_pestleTip = next;
+					if (g_inMortar >= 0 && moved > 0.0) {
+						auto& r2 = g_flask->At(g_inMortar);
+						r2.Grind((std::min)(moved, 40.0 * dt), 0.8);
+						g_travel += moved;
+						if (g_travel > 2.6) {
+							g_travel = 0.0;
+							Audio::Take("grind_", static_cast<float>(0.45 + 0.4 * Clamp(moved / (dt * 20.0 + 1e-6), 0.0, 1.0)));
+							if (r2.ground > 0.2) {
+								const float col[4] = { 0.7f, 0.64f, 0.54f, 0.9f };
+								Spray(g_pestleTip + Vec3{ 0, 0, 0.3 }, 2, col, 0.6, 1.0, 0.05f, FloorZ());
+							}
+						}
+					}
+				}
+				break;
+			default:
+				break;
+			}
+		}
+
+		void Cancel()
+		{
+			if (g_hold == Hold::Ingredient && g_held >= 0) {
+				g_ings[g_held].at = Ing::At::Rack;
+			}
+			g_hold = Hold::None;
+			g_held = -1;
+			g_overDish = -1;
+		}
+
+		void HandleInput(double dt)
+		{
+			float mx = 0, my = 0;
+			Overlay::MousePos(mx, my);
+			for (const auto& p : Overlay::TakePresses()) {
+				if (p.button == 1 && p.down) {
+					Cancel();
+					continue;
+				}
+				if (p.button != 0) {
+					continue;
+				}
+				if (p.down) {
+					if (!p.onUi && g_hold == Hold::None) {
+						Grab(p.x, p.y);
+					}
+				} else if (g_hold != Hold::None) {
+					Drop(p.x, p.y);
+				}
+			}
+			if (g_hold != Hold::None && !Overlay::ButtonHeld(0)) {
+				Drop(mx, my);  // a release that never arrived
+			}
+			if (g_hold != Hold::None) {
+				Carry(mx, my, dt);
+			}
+			g_overFlask = g_hold == Hold::Dish && OverMouth(mx, my) && !g_flask->HeadOn();
+		}
+
+		// ---------------------------------------------------------------- every frame: the lab moves
+		void Step(double dt)
+		{
+			if (!g_flask) {
+				return;
+			}
+			g_burner.Step(dt);
+			g_flask->Step(dt, g_burner.Flame());
+			const double headWant = g_flask->HeadOn() ? 1.0 : 0.0;
+			g_head += Clamp(headWant - g_head, -dt * 2.5, dt * 2.5);
+
+			// the held dish tips over the flask and pours
+			g_pourT += Clamp((g_overFlask ? 1.0 : 0.0) - g_pourT, -dt * 4.0, dt * 4.0);
+			if (g_hold == Hold::Dish && g_held >= 0 && g_pourT > 0.6) {
+				const int i = IngInDish(g_held);
+				if (i >= 0 && g_ings[i].left > 0.0) {
+					const double amt = (std::min)(g_ings[i].left, kPourRate * dt);
+					if (g_flask->Pour(i, amt)) {
+						g_ings[i].left -= amt;
+						const float col[4] = { 0.74f, 0.68f, 0.58f, 1.0f };
+						Spray(g_carry + Vec3{ (MouthAt().x - g_carry.x) * 0.3, (MouthAt().y - g_carry.y) * 0.3, -0.6 }, 3, col, 0.4, -2.0, 0.06f, MouthAt().z - 1.0);
+						if (g_clock > g_pourSound) {
+							g_pourSound = g_clock + 0.32;
+							Audio::Take("pour_", 0.55f);
+							Audio::Take("plop_", 0.25f);
+						}
+					}
+				}
+			}
+			// the mortar tips over a dish it's held over
+			g_tipT += Clamp(((g_hold == Hold::Mortar && g_overDish >= 0) ? 1.0 : 0.0) - g_tipT, -dt * 4.0, dt * 4.0);
+
+			// drops off the spout
+			int intoVial = 0;
+			const int drops = g_flask->TakeDrops(intoVial);
+			if (drops > 0) {
+				const double c = g_flask->Cloudiness();
+				const float  col[4] = { static_cast<float>(0.75 + 0.2 * c), static_cast<float>(0.82 + 0.1 * c), static_cast<float>(0.88), static_cast<float>(0.55 + 0.4 * c) };
+				const double floorZ = g_vialUnder ? L::kVialH : 1.2;
+				for (int k = 0; k < drops && k < 4; ++k) {
+					Spray(SpoutAt(), 1, col, 0.0, 0.0, 0.11f, floorZ, true, Render3D::Sprite::Kind::Grain, std::sqrt(2.0 * (SpoutAt().z - floorZ) / 60.0));
+				}
+				Audio::Take("drip_", g_vialUnder ? 0.55f : 0.4f, 0.12f);
+			}
+
+			// the sounds that go on: the flame, the simmer, the boil
+			const double fl = g_burner.Flame(), tmp = g_flask->Temp();
+			Audio::SetLoop("loop_flame", static_cast<float>(Clamp(fl * 0.8, 0.0, 0.8)));
+			Audio::SetLoop("loop_simmer", static_cast<float>(Clamp((tmp - 0.38) / 0.2, 0.0, 1.0) * (1.0 - Clamp((tmp - 0.8) / 0.1, 0.0, 1.0)) * 0.7));
+			Audio::SetLoop("loop_boil", static_cast<float>(Clamp((tmp - 0.76) / 0.15, 0.0, 1.0) * 0.75));
+
+			for (auto& g : g_grains) {
+				g.age += dt;
+				if (g.gravity) {
+					g.v.z -= 60.0 * dt;
+				} else {
+					g.v = g.v * (1.0 / (1.0 + dt * 1.5));
+					g.v.z += 3.0 * dt;
+				}
+				g.p += g.v * dt;
+				if (g.p.z < g.floor) {
+					g.p.z = g.floor;
+					g.v = {};
+					g.age = (std::max)(g.age, g.life - 0.12);
+				}
+			}
+			std::erase_if(g_grains, [](const Grain& g) { return g.age > g.life; });
+		}
+
+		// ---------------------------------------------------------------- every frame: the lab as it looks
+		Render3D::Sprite Sprite(const Vec3& a_p, float a_size, const float (&a_col)[4], Render3D::Sprite::Kind a_kind, float a_seed = 0.0f, float a_stretch = 1.0f)
+		{
+			Render3D::Sprite s;
+			s.pos[0] = static_cast<float>(a_p.x);
+			s.pos[1] = static_cast<float>(a_p.y);
+			s.pos[2] = static_cast<float>(a_p.z);
+			s.size = a_size;
+			std::memcpy(s.color, a_col, sizeof(s.color));
+			s.kind = a_kind;
+			s.seed = a_seed;
+			s.stretch = a_stretch;
+			return s;
+		}
+
+		// A heap of powder: its middle at a_at (its base), a_r across, wearing its ingredient's own skin
+		void Heap(Ing& in, const Vec3& a_at, double a_r, bool a_paste)
+		{
+			if (in.powder < 0) {
+				return;
+			}
+			if (a_r < 0.08) {
+				Scene::Hide(in.powder, true);
+				return;
+			}
+			Scene::Place(in.powder, a_at, RotZ(Hash(static_cast<int>(&in - g_ings.data()), 3) * 6.0), static_cast<float>(a_r));
+			Scene::Stretch(in.powder, 1.0f, 1.0f, a_paste ? 0.32f : 0.45f);
+			Scene::Hide(in.powder, false);
+			auto& lk = Scene::LookOf(in.powder);
+			if (auto* sk = in.whole >= 0 ? Scene::Skin(in.whole) : nullptr) {
+				lk.skin = sk;
+				lk.uv[0] = lk.uv[1] = 0.22f;
+			}
+			// ground pale, as powders are; a paste darker and wet
+			lk.lift[0] = 0.86f, lk.lift[1] = 0.82f, lk.lift[2] = 0.74f, lk.lift[3] = a_paste ? 0.05f : 0.28f;
+			lk.tint[0] = lk.tint[1] = lk.tint[2] = a_paste ? 0.72f : 1.0f;
+			lk.fx[3] = a_paste ? 0.9f : 0.0f;
+			lk.occludes = false;
+		}
+
+		void Look3D()
+		{
+			const double t = g_clock;
+			std::vector<Render3D::Sprite> sp;
+			Refit();
+			if (!g_flask) {
+				Scene::SetSprites(std::move(sp));
+				return;
+			}
+			// ---- the mortar: at home, or carried and tipping toward a dish
+			{
+				Vec3 base = MortarAt();
+				Quat T{};
+				if (g_hold == Hold::Mortar) {
+					base = g_carry;
+					if (g_overDish >= 0) {
+						const Vec3   to = DishAt(g_overDish) - base;
+						const double ang = std::atan2(to.y, to.x);
+						T = RotZ(ang) * RotY(Smooth(g_tipT) * 1.9) * RotZ(-ang);
+						base = base + Vec3{ 0, 0, 2.5 * g_tipT };
+					}
+				}
+				if (Game(Kit::Role::Mortar)) {
+					Pose p;
+					if (FitBox(P.mortar, Kit::Get(Kit::Role::Mortar), MortarAt(), { 2 * L::kMortarR, 2 * L::kMortarR, 0.0 }, 0.0, false, p)) {
+						p.pos = base + T.Rotate(p.pos - MortarAt());
+						p.q = T * p.q;
+						Apply(P.mortar, p);
+					}
+				} else {
+					Scene::Place(P.mortar, base, T, 1.0f);
+				}
+				// the pestle: in your hand grinding, leaning in the mortar, or laid by while the mortar's carried
+				if (g_hold == Hold::Mortar) {
+					const Vec3 tip = MortarAt() + Vec3{ 3.0, 4.5, 0.55 };
+					LayAlong(P.pestle, tip + Vec3{ 0.2, 1.0, 0.0 }.Normalized() * (L::kPestleLen * 0.5), { 0.2, 1.0, 0.0 }, L::kPestleLen);
+				} else {
+					const Vec3 c = MortarAt() + Vec3{ 0, 0, FloorZ() };
+					const Vec3 off = g_pestleTip - c;
+					const Vec3 dir = Vec3{ 0.25 + off.x * 0.07, 0.15 + off.y * 0.07, 1.0 }.Normalized();
+					LayAlong(P.pestle, g_pestleTip + dir * (L::kPestleLen * 0.5), dir, L::kPestleLen, t * 0.0);
+				}
+				// what's in it: the ingredient whole, going to powder as it's ground
+				if (g_inMortar >= 0) {
+					auto&        in = g_ings[g_inMortar];
+					const auto&  rg = g_flask->At(g_inMortar);
+					const double whole = Clamp(1.0 - rg.ground * 1.25, 0.0, 1.0);
+					const Vec3   c = base + T.Rotate(Vec3{ 0, 0, FloorZ() - 0.2 });
+					if (in.whole >= 0) {
+						if (whole > 0.05) {
+							const double len = 3.6 * (0.35 + 0.65 * whole);
+							LayAlong(in.whole, c + Vec3{ 0, 0, LieHeight(in.whole, len) * 0.5 }, T.Rotate({ 1, 0.3, 0 }), len, Hash(g_inMortar, 9));
+						} else {
+							Scene::Hide(in.whole, true);
+						}
+					}
+					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)), rg.Paste());
+				}
+			}
+			// ---- the ingredients: on the rack, carried, or done with
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				auto& in = g_ings[i];
+				if (in.at == Ing::At::Rack || in.at == Ing::At::Held) {
+					const Vec3 at = in.at == Ing::At::Held ? g_carry : RackAt(i);
+					LayAlong(in.whole, at + Vec3{ 0, 0, LieHeight(in.whole, 4.4) * 0.5 }, { 1, 0.15, 0 }, 4.4, 0.0);
+					Scene::Hide(in.powder, true);
+				} else if (in.at == Ing::At::Dish) {
+					Scene::Hide(in.whole, true);
+				}
+			}
+			// ---- the dishes, and the powder in each; the held one carried and tipping over the flask
+			for (int d = 0; d < static_cast<int>(P.dishes.size()); ++d) {
+				const auto id = P.dishes[d];
+				const bool held = g_hold == Hold::Dish && g_held == d;
+				Vec3       base = held ? g_carry : DishAt(d);
+				Quat       T{};
+				if (held) {
+					const Vec3   to = MouthAt() - base;
+					const double ang = std::atan2(to.y, to.x);
+					T = RotZ(ang) * RotY(Smooth(g_pourT) * 1.5) * RotZ(-ang);
+				}
+				if (Game(Kit::Role::Dish)) {
+					Pose p;
+					if (FitBox(id, Kit::Get(Kit::Role::Dish), DishAt(d), { 2 * L::kDishR, 2 * L::kDishR, 0.0 }, 0.0, false, p)) {
+						p.pos = base + T.Rotate(p.pos - DishAt(d));
+						p.q = T * p.q;
+						Apply(id, p);
+					}
+				} else {
+					Scene::Place(id, base, T, 1.0f);
+				}
+				if (const int i = IngInDish(d); i >= 0) {
+					auto& in = g_ings[i];
+					Heap(in, base + T.Rotate(Vec3{ 0, 0, 0.35 }), L::kDishR * 0.78 * std::sqrt(Clamp(in.left / kDishFull, 0.0, 1.0)), g_flask->At(i).Paste());
+				}
+			}
+			// ---- the burner's flame and its knob
+			const double fl = g_burner.Flame();
+			Scene::Place(P.knob, KnobAt(), RotY(-g_burner.Wick() * kPi * 1.4), 1.0f);
+			if (fl > 0.03) {
+				const Vec3 fz{ L::kBurnerX, L::kBurnerY, L::kFlameZ };
+				for (int k = 0; k < 3; ++k) {
+					const float c[4] = { 1, 1, 1, static_cast<float>(Clamp(fl * 1.6, 0.0, 1.0)) };
+					sp.push_back(Sprite(fz + Vec3{ (Hash(k, 1) - 0.5) * 0.3, (Hash(k, 2) - 0.5) * 0.3, 0.1 }, static_cast<float>(0.25 + 0.55 * fl * (0.7 + 0.3 * Hash(k, 3))),
+						c, Render3D::Sprite::Kind::Flame, 3.0f + k * 1.7f, 2.2f));
+				}
+				const float g[4] = { 1.0f, 0.55f, 0.18f, static_cast<float>(0.2 * fl) };
+				sp.push_back(Sprite(fz + Vec3{ 0, 0, 0.6 }, static_cast<float>(2.5 + 2.5 * fl), g, Render3D::Sprite::Kind::Glow));
+				Scene::SetFire(fz + Vec3{ 0, 0, 0.8 }, static_cast<float>(0.35 + 0.55 * fl));
+			} else {
+				Scene::SetFire({ L::kBurnerX, L::kBurnerY, L::kFlameZ }, 0.0f);
+			}
+			Scene::SetHaze({ L::kBurnerX, L::kBurnerY, L::kFlameZ + 1.0 }, static_cast<float>(fl * 0.4));
+			// ---- the flask: glass; the water in it, coloured as the powders go in and steep
+			{
+				auto& gl = Scene::LookOf(P.flask);
+				gl.alpha = 0.3f;
+				gl.shadow = false;
+				gl.occludes = false;
+				gl.unshadowed = true;
+				if (!Game(Kit::Role::Flask)) {
+					Scene::Place(P.flask, {}, {}, 1.0f);
+				}
+				const double z = LiquidZ();
+				const double dz = z - L::kBulbZ;
+				const double r = std::sqrt((std::max)(0.2, L::kBulbR * L::kBulbR - dz * dz)) - 0.15;
+				const double tmp = g_flask->Temp();
+				Scene::Place(P.liquid, { L::kFlaskX, L::kFlaskY, z + (tmp > 0.8 ? std::sin(t * 23.0) * 0.04 : 0.0) }, RotZ(t * 0.3), 1.0f);
+				Scene::Stretch(P.liquid, static_cast<float>(r), static_cast<float>(r), 1.0f);
+				double mix = 0.0;
+				for (int i = 0; i < g_flask->Count(); ++i) {
+					mix += g_flask->At(i).dissolved;
+				}
+				mix = g_flask->Count() ? mix / g_flask->Count() : 0.0;
+				const double k = Clamp(mix * (0.35 + 0.65 * g_flask->Steeped()), 0.0, 1.0);
+				auto&        lk = Scene::LookOf(P.liquid);
+				const float  water[3] = { 0.62f, 0.72f, 0.76f };
+				for (int c = 0; c < 3; ++c) {
+					lk.lift[c] = static_cast<float>(water[c] + (g_brew.colour[c] - water[c]) * k);
+				}
+				lk.lift[3] = 0.9f;
+				lk.alpha = static_cast<float>(0.55 + 0.35 * k);
+				lk.shadow = false;
+				lk.unshadowed = true;
+				lk.occludes = false;
+				lk.fx2[0] = static_cast<float>(Clamp((tmp - 0.4) * 1.8, 0.0, 1.0));
+				// bubbles: a few small ones at a simmer, a roil at the boil
+				if (g_flask->Bubbling()) {
+					const int n = g_flask->Boiling() ? 14 : 6;
+					for (int b = 0; b < n; ++b) {
+						const double p = std::fmod(t * (0.8 + 0.6 * Hash(b, 11)) + Hash(b, 12), 1.0);
+						const double a = Hash(b, 13) * 2 * kPi, rr = Hash(b, 14) * r * 0.8;
+						const float  c[4] = { 0.95f, 0.95f, 0.95f, static_cast<float>(0.7 * (1.0 - p * p)) };
+						sp.push_back(Sprite({ L::kFlaskX + std::cos(a) * rr, L::kFlaskY + std::sin(a) * rr, z + 0.02 }, static_cast<float>(0.08 + 0.22 * p * (g_flask->Boiling() ? 1.6 : 1.0)),
+							c, Render3D::Sprite::Kind::Bubble));
+					}
+				}
+				// steam: out of the open neck at the boil (the head lifted), or a haze inside the glass with it on
+				if (tmp > 0.7) {
+					const double s = Clamp((tmp - 0.7) / 0.2, 0.0, 1.0);
+					for (int k2 = 0; k2 < 6; ++k2) {
+						const double p = std::fmod(t * 0.35 + k2 / 6.0, 1.0);
+						const Vec3   at = g_head < 0.5 ? MouthAt() + Vec3{ std::sin(t * 0.7 + k2) * p * 1.5, 0.0, p * 9.0 } :
+						                                 Vec3{ L::kFlaskX + std::sin(t + k2) * 1.5, L::kFlaskY, z + 0.8 + p * 3.0 };
+						const float  c[4] = { 0.92f, 0.92f, 0.92f, static_cast<float>(0.16 * s * (1.0 - p)) };
+						sp.push_back(Sprite(at, static_cast<float>((g_head < 0.5 ? 0.8 : 0.5) + p * 2.0), c, Render3D::Sprite::Kind::Smoke, k2 * 2.3f));
+					}
+				}
+			}
+			// ---- the alembic: seated on the neck, or lifted above it
+			{
+				const double up = (1.0 - Smooth(g_head)) * kHeadLift;
+				const Vec3   pivot = MouthAt();
+				const Quat   tilt = RotY(-(1.0 - Smooth(g_head)) * 0.12);
+				Scene::Place(P.alembic, pivot + Vec3{ 0, 0, up } - tilt.Rotate(pivot), tilt, 1.0f);
+			}
+			// ---- the vial: under the spout or aside (the potion's own bottle, stood up to the vial's height)
+			{
+				Pose p;
+				if (FitBox(P.vial, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
+					Apply(P.vial, p);
+					auto& vl = Scene::LookOf(P.vial);
+					vl.alpha = 1.0f;
+				}
+				// what's in it so far, as a glint at its mouth
+				if (g_flask->InVial() > 0.02) {
+					const float c[4] = { g_brew.colour[0], g_brew.colour[1], g_brew.colour[2], static_cast<float>(Clamp(g_flask->InVial(), 0.0, 1.0) * 0.5) };
+					sp.push_back(Sprite(g_vialAt + Vec3{ 0, 0, L::kVialH * 0.5 }, 1.2f, c, Render3D::Sprite::Kind::Glow));
+				}
+			}
+			// ---- the grains: powder, drops
+			for (const auto& g : g_grains) {
+				Render3D::Sprite s = Sprite(g.p, g.size, g.col, g.kind, static_cast<float>(&g - g_grains.data()) * 0.7f);
+				const double     k = g.age / (std::max)(0.01, g.life);
+				s.color[3] *= static_cast<float>(1.0 - k * k);
+				sp.push_back(s);
+			}
+			// ---- the result, once stoppered
+			if (g_phase == Phase::Result) {
+				for (auto& in : g_ings) {
+					Scene::Hide(in.powder, true);
+					Scene::Hide(in.whole, true);
+				}
+				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
+					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
+					sp.push_back(Sprite({ 4.0, -10.0, 4.0 }, 6.0f, c, Render3D::Sprite::Kind::Glow));
+				}
+			}
+			Scene::SetSprites(std::move(sp));
+		}
+
+		// ---------------------------------------------------------------- the menu's buttons, and the keys
+		void ProcessActs()
+		{
+			std::vector<Act> acts;
+			{
+				std::lock_guard lk(g_actMtx);
+				acts.swap(g_acts);
+			}
+			for (const auto act : acts) {
+				switch (act) {
+				case Act::ByHand:
+					if (g_phase == Phase::Ask) {
+						g_phase = Phase::Brewing;
+						Audio::Play({ "ui_equip", 0.8f });
+						spdlog::info("Brewing {} by hand", g_brew.name);
+					}
+					break;
+				case Act::Quick:
+					spdlog::info("Quick Brew: the game's own {}", g_brew.name);
+					CloseLab();
+					return;
+				case Act::Abandon:
+					if (g_phase == Phase::Brewing) {
+						g_confirm = true;
+					}
+					break;
+				case Act::AbandonYes:
+					spdlog::info("Stopped brewing: the game's own {} is kept", g_brew.name);
+					CloseLab();
+					return;
+				case Act::AbandonNo:
+					g_confirm = false;
+					break;
+				case Act::Stopper:
+					Serve();
+					break;
+				case Act::Done:
+					CloseLab();
+					return;
+				case Act::Help:
+					g_help = !g_help;
+					break;
+				case Act::Mute:
+					Audio::SetMuted(!Audio::Muted());
+					break;
+				}
+			}
+		}
+
+		void HandleKeys()
+		{
+			for (int key : Overlay::TakeKeys()) {
+				if (key == 0x01) {  // Esc
+					if (g_help) {
+						g_help = false;
+					} else if (g_confirm) {
+						g_confirm = false;
+					} else if (g_hold != Hold::None) {
+						Cancel();
+					} else if (g_phase == Phase::Ask) {
+						Post(Act::Quick);
+					} else if (g_phase == Phase::Result) {
+						Post(Act::Done);
+					} else if (g_phase == Phase::Brewing) {
+						g_confirm = true;
+					}
+				} else if (key == 0x0F) {  // Tab
+					if (g_phase == Phase::Brewing) {
+						g_confirm = !g_confirm;
+					} else if (g_phase == Phase::Ask) {
+						Post(Act::Quick);
+					} else if (g_phase == Phase::Result) {
+						Post(Act::Done);
+					}
+				} else if (key == 0x12 || key == 0x1C) {  // E, Enter
+					if (g_phase == Phase::Ask) {
+						Post(Act::ByHand);
+					} else if (g_phase == Phase::Result) {
+						Post(Act::Done);
+					} else if (g_confirm) {
+						Post(Act::AbandonYes);
+					}
+				} else if (key == 0x23) {  // H
+					g_help = !g_help;
+				} else if (key == 0x32 || key == Overlay::kPadSoundKey) {  // M
+					Post(Act::Mute);
+				}
+			}
+		}
+
+		// ---------------------------------------------------------------- the interface
+		const char* GrindWord(double a_target) { return a_target < 0.45 ? "a coarse grind" : a_target < 0.7 ? "a medium grind" : "a fine grind"; }
+
+		bool CanStopper() { return g_flask && (g_flask->Run() > 0.0 || g_flask->Done()); }
+
+		struct CardLine
+		{
+			std::string text;
+			bool        done = false;
+		};
+
+		std::vector<CardLine> Steps()
+		{
+			std::vector<CardLine> out;
+			if (!g_flask) {
+				return out;
+			}
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				const auto& in = g_ings[i];
+				out.push_back({ fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)), in.at == Ing::At::Dish });
+			}
+			out.push_back({ "Bring the water to a simmer", g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				out.push_back({ fmt::format("A dose of {} into the flask", g_ings[i].name), g_flask->At(i).dosed > 0.85 || (g_flask->HeadOn() && g_flask->At(i).order >= 0) });
+			}
+			out.push_back({ "Let it steep at a simmer", g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
+			out.push_back({ "Seat the alembic's head", g_flask->HeadOn() });
+			out.push_back({ "Distil the clear heart into the vial", g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
+			out.push_back({ "Stopper the vial", false });
+			return out;
+		}
+
+		std::string Hint()
+		{
+			if (!g_flask) {
+				return {};
+			}
+			auto& f = *g_flask;
+			if (g_hold == Hold::Dish) {
+				return g_overFlask ? "Pouring... a level dose is about two thirds of the dish" : "Hold the dish over the flask's neck to pour";
+			}
+			if (g_hold == Hold::Mortar) {
+				return "Over an empty dish: let go to tip the powder in";
+			}
+			if (g_hold == Hold::Knob) {
+				return "Up for more flame, down for less";
+			}
+			if (g_inMortar >= 0) {
+				const auto& r = f.At(g_inMortar);
+				const auto& in = g_ings[g_inMortar];
+				if (r.Paste()) {
+					return "Ground to paste. Drag the mortar to a dish to tip it out";
+				}
+				if (r.ground < r.Target() - 0.06) {
+					return fmt::format("Hold the pestle and grind in circles: the {} wants {}", in.name, GrindWord(r.Target()));
+				}
+				return "Ground. Drag the mortar to a dish to tip the powder out";
+			}
+			bool anyRack = false, anyDish = false;
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				anyRack |= g_ings[i].at == Ing::At::Rack;
+				anyDish |= g_ings[i].at == Ing::At::Dish && f.At(i).order < 0;
+			}
+			if (!f.AllIn() && f.Temp() < hb::Flask::kSimmerLo - 0.05 && g_burner.Wick() < 0.2 && !anyRack) {
+				return "Drag the burner's knob up to bring the water to a simmer";
+			}
+			if (anyRack && !anyDish) {
+				return "Drag an ingredient into the mortar";
+			}
+			if (anyDish && !f.AllIn()) {
+				if (f.Temp() < hb::Flask::kSimmerLo - 0.05) {
+					return "Wait for small bubbles: powders don't take in cold water";
+				}
+				return "Carry a dish over the flask to pour a dose: hardest first, each once the last has gone in";
+			}
+			if (anyRack) {
+				return "Drag the next ingredient into the mortar";
+			}
+			if (f.Temp() > hb::Flask::kSimmerHi + 0.03 && !f.HeadOn()) {
+				return "It's boiling: turn the flame down to a simmer";
+			}
+			if (f.Temp() < hb::Flask::kSimmerLo - 0.04 && !f.HeadOn()) {
+				return "It's cooling: a little more flame";
+			}
+			if (f.Steeped() < 0.98 && !f.HeadOn()) {
+				return "Keep it at a gentle simmer while it steeps: small bubbles, no boil";
+			}
+			if (!f.HeadOn()) {
+				return "Steeped. Click the alembic's head to seat it on the neck";
+			}
+			if (!f.Distilling()) {
+				return "Turn the flame up to distil";
+			}
+			if (f.Done()) {
+				return "The flask's run dry. Stopper the vial";
+			}
+			const double c = f.Cloudiness();
+			if (f.Run() < hb::Flask::kHeads) {
+				return g_vialUnder ? "Those first drops are cloudy: slide the vial away" : "The first drops are cloudy: let them fall in the slop dish";
+			}
+			if (f.Run() < hb::Flask::kTails && c < 0.05) {
+				if (f.Temp() > hb::Flask::kScorch) {
+					return "Boiling too hard: the drops are muddied. Turn it down a little";
+				}
+				return g_vialUnder ? "Running clear into the vial" : "Running clear: slide the vial under the spout";
+			}
+			return g_vialUnder ? "Clouding again: pull the vial away, and stopper it" : "The tails: stopper the vial when you're ready";
+		}
+
+		bool MenuBtnInk(const char* a_id, const std::string& a_label, float a_cx, float a_y, bool a_enabled)
+		{
+			auto*       dl = ImGui::GetWindowDrawList();
+			const float w = Measure(F.bookSC, a_label, 0.04f) + S(40), h = F.bookSC->FontSize + S(8);
+			bool        hov = false;
+			const bool  r = Clicked(a_id, ImVec2(a_cx - w * 0.5f, a_y), ImVec2(a_cx + w * 0.5f, a_y + h), &hov, a_enabled);
+			const ImU32 c = !a_enabled ? Alpha(kInkSoft, 0.45f) : hov ? kRubric : kInk;
+			if (hov) {
+				Diamond(dl, ImVec2(a_cx - w * 0.5f + S(6), a_y + h * 0.5f), S(4), kRubric, 0);
+				Diamond(dl, ImVec2(a_cx + w * 0.5f - S(6), a_y + h * 0.5f), S(4), kRubric, 0);
+			}
+			TextC(dl, F.bookSC, a_cx, a_y + S(3), c, a_label, 0.04f);
+			return r;
+		}
+
+		void AskCard(float W, float H)
+		{
+			Vignette(ImGui::GetBackgroundDrawList(), W, H);
+			const float  w = S(520), h = S(300) + S(26) * static_cast<float>(g_brew.ings.size());
+			const ImVec2 pos(W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f);
+			BeginArea("##ask", pos, ImVec2(w, h));
+			auto* dl = ImGui::GetWindowDrawList();
+			Sheet(dl, pos, ImVec2(w, h), 1);
+			float y = pos.y + S(28);
+			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, g_brew.name);
+			y += S(42);
+			TextC(dl, F.bookIt, pos.x + w * 0.5f, y, kInkSoft, "Brewed at the alchemy lab, from");
+			y += S(30);
+			for (const auto& in : g_brew.ings) {
+				TextC(dl, F.book, pos.x + w * 0.5f, y, kInk, in.name);
+				y += S(26);
+			}
+			y += S(10);
+			FadeRule(dl, pos.x + S(40), pos.x + w - S(40), y, 0.5f, kInkSoft);
+			y += S(22);
+			if (MenuBtnInk("hand", "Brew by Hand", pos.x + w * 0.5f, y, true)) {
+				Post(Act::ByHand);
+			}
+			y += S(46);
+			if (MenuBtnInk("quick", "Quick Brew (the game's own)", pos.x + w * 0.5f, y, true)) {
+				Post(Act::Quick);
+			}
+			y += S(46);
+			TextC(dl, F.bookIt, pos.x + w * 0.5f, y, Alpha(kInkSoft, 0.8f), "Brewed by hand, it's named for how well it went: Failed to Master");
+			ImGui::End();
+		}
+
+		void StepsCard()
+		{
+			const auto  steps = Steps();
+			const float w = S(400), rowH = S(25);
+			const float h = S(30) + S(44) + S(14) + rowH * static_cast<float>(steps.size()) + S(26);
+			const ImVec2 pos(S(22), S(22));
+			BeginArea("##card", pos, ImVec2(w, h));
+			auto* dl = ImGui::GetWindowDrawList();
+			Sheet(dl, pos, ImVec2(w, h), 0);
+			float y = pos.y + S(24);
+			Text(dl, F.bookSC, ImVec2(pos.x + S(30), y), kInk, g_brew.name, 0.02f);
+			y += S(42);
+			FadeRule(dl, pos.x + S(26), pos.x + w - S(26), y, 0.45f, kInkSoft);
+			y += S(12);
+			bool first = true;
+			for (const auto& st : steps) {
+				const bool now = !st.done && first;
+				if (!st.done) {
+					first = false;
+				}
+				const ImVec2 c(pos.x + S(38), y + rowH * 0.5f);
+				if (st.done) {
+					dl->AddLine(ImVec2(c.x - S(5), c.y), ImVec2(c.x - S(1), c.y + S(4)), kGreenInk, S(2));
+					dl->AddLine(ImVec2(c.x - S(1), c.y + S(4)), ImVec2(c.x + S(6), c.y - S(5)), kGreenInk, S(2));
+				} else {
+					Diamond(dl, c, S(3.5f), now ? kRubric : 0, Alpha(kInkSoft, 0.8f));
+				}
+				Text(dl, now ? F.book : F.bookIt, ImVec2(pos.x + S(54), y + (rowH - F.book->FontSize) * 0.5f), st.done ? Alpha(kInkSoft, 0.7f) : now ? kInk : kInkSoft, st.text);
+				y += rowH;
+			}
+			ImGui::End();
+		}
+
+		void HintLine(float W, float H)
+		{
+			if (!Config::Get().hints) {
+				return;
+			}
+			const auto h = Hint();
+			if (h.empty()) {
+				return;
+			}
+			auto*       dl = ImGui::GetBackgroundDrawList();
+			const float y = H - S(118);
+			const float tw = Measure(F.sans, h, 0.02f);
+			Shadow(dl, ImVec2(W * 0.5f - tw * 0.5f - S(30), y - S(8)), ImVec2(W * 0.5f + tw * 0.5f + S(30), y + F.sans->FontSize + S(8)), S(12), 0.55f);
+			TextC(dl, F.sans, W * 0.5f, y, kWhite, h, 0.02f, 0.8f);
+		}
+
+		void StopperButton(float W, float H)
+		{
+			if (!CanStopper()) {
+				return;
+			}
+			BeginArea("##stopper", ImVec2(W * 0.5f - S(180), H - S(84)), ImVec2(S(360), S(54)));
+			if (MenuButton("stopper", "Stopper the vial", W * 0.5f, H - S(76))) {
+				Post(Act::Stopper);
+			}
+			ImGui::End();
+		}
+
+		void KeyBar(float W, float H)
+		{
+			struct Key
+			{
+				const char* key;
+				const char* label;
+				Act         act;
+			};
+			const bool brewing = g_phase == Phase::Brewing;
+			const Key  keys[3] = { { "H", "How to brew", Act::Help }, { "M", Audio::Muted() ? "Sound (muted)" : "Sound", Act::Mute },
+				 { "Tab", brewing ? "Stop brewing" : g_phase == Phase::Ask ? "Quick Brew" : "Done", brewing ? Act::Abandon : g_phase == Phase::Ask ? Act::Quick : Act::Done } };
+			float widths[3]{}, total = 0;
+			for (int k = 0; k < 3; ++k) {
+				widths[k] = (std::max)(S(26), Measure(F.sansSemi, keys[k].key, 0.04f) + S(10)) + S(9) + Measure(F.sans, Upper(keys[k].label), 0.14f);
+				total += widths[k];
+			}
+			total += S(26) * 2;
+			const float  right = W - S(30), bottom = H - S(22), h = S(24);
+			const ImVec2 area(right - total - S(120), bottom - h - S(26));
+			BeginArea("##keys", area, ImVec2(W - area.x, H - area.y));
+			auto* dl = ImGui::GetWindowDrawList();
+			dl->AddRectFilledMultiColor(area, ImVec2(area.x + (W - area.x) * 0.3f, H), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 158), IM_COL32(0, 0, 0, 158), IM_COL32(0, 0, 0, 0));
+			dl->AddRectFilled(ImVec2(area.x + (W - area.x) * 0.3f, area.y), ImVec2(W, H), IM_COL32(0, 0, 0, 158));
+			float x = right - total;
+			for (int k = 0; k < 3; ++k) {
+				bool hov = false;
+				ImGui::PushID(k);
+				if (Clicked("key", ImVec2(x, bottom - h - S(2)), ImVec2(x + widths[k], bottom + S(2)), &hov)) {
+					Post(keys[k].act);
+				}
+				ImGui::PopID();
+				const ImU32  col = hov ? kWhite : kGrey;
+				const float  kw = (std::max)(S(26), Measure(F.sansSemi, keys[k].key, 0.04f) + S(10));
+				const ImVec2 ka(x, bottom - h), kb(x + kw, bottom);
+				dl->AddRectFilled(ka, kb, IM_COL32(0, 0, 0, 90), S(4));
+				dl->AddRect(ka, kb, col, S(4), 0, 1.5f * g_ui);
+				TextC(dl, F.sansSemi, x + kw * 0.5f + S(0.5f), ka.y + (h - F.sansSemi->FontSize) * 0.5f, col, keys[k].key, 0.04f);
+				Text(dl, F.sans, ImVec2(kb.x + S(9), ka.y + (h - F.sans->FontSize) * 0.5f), col, Upper(keys[k].label), 0.14f, 0.7f);
+				x += widths[k] + S(26);
+			}
+			ImGui::End();
+		}
+
+		void ToastLine(float W, float H)
+		{
+			const double age = g_clock - g_toastAt;
+			if (g_toast.empty() || age > 2.8) {
+				return;
+			}
+			const float a = static_cast<float>(Clamp((2.8 - age) / 0.5, 0.0, 1.0));
+			auto*       dl = ImGui::GetBackgroundDrawList();
+			TextC(dl, F.toast, W * 0.5f, H * 0.2f, Alpha(kWhite, a), g_toast, 0.04f, 0.9f * a);
+		}
+
+		void ConfirmBox(float W, float H)
+		{
+			const float  w = S(560), h = S(170);
+			const ImVec2 a(W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f), b(a.x + w, a.y + h);
+			BeginArea("##confirm", a, ImVec2(w, h));
+			auto* dl = ImGui::GetWindowDrawList();
+			MsgBox(dl, a, b);
+			TextC(dl, F.sans, W * 0.5f, a.y + S(34), kWhite, fmt::format("Stop brewing? You keep the game's own {}.", g_brew.name), 0.02f);
+			switch (MenuButtons("confirm", { { "Stop", false }, { "Keep brewing", false } }, W * 0.5f, a.y + S(100))) {
+			case 0:
+				Post(Act::AbandonYes);
+				break;
+			case 1:
+				Post(Act::AbandonNo);
+				break;
+			default:
+				break;
+			}
+			ImGui::End();
+		}
+
+		void HelpBox(float W)
+		{
+			static const char* kText[] = {
+				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
+				"Tip it out: drag the mortar over an empty dish and let go.",
+				"Heat: drag the burner's knob up. Read the water: small bubbles are a simmer, a roil is a boil.",
+				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
+				"Steep: keep it at a simmer while its colour deepens.",
+				"Distil: click the alembic's head to seat it, and turn the flame up. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
+				"Stopper the vial when you're done. The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
+			};
+			const float  w = S(600);
+			float        h = S(70);
+			for (const char* p : kText) {
+				h += F.book->CalcTextSizeA(F.book->FontSize, FLT_MAX, w - S(70), p).y + S(10);
+			}
+			const ImVec2 pos(W - w - S(30), S(30));
+			BeginArea("##help", pos, ImVec2(w, h));
+			auto* dl = ImGui::GetWindowDrawList();
+			Sheet(dl, pos, ImVec2(w, h), 1);
+			float y = pos.y + S(22);
+			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, "How to brew");
+			y += S(44);
+			for (const char* p : kText) {
+				y += Para(dl, F.book, pos.x + S(35), y, w - S(70), kInk, p) + S(10);
+			}
+			ImGui::End();
+		}
+
+		std::string Advice(const hb::Line& a_l)
+		{
+			const std::string l = a_l.label;
+			if (l == "The grind") {
+				return "Each ingredient wants its own grind: petals coarse, roots and bone fine. Stop before it turns to paste.";
+			}
+			if (l == "The measure") {
+				return "About two thirds of a dish is one dose: not a pinch, not the lot.";
+			}
+			if (l == "The order") {
+				return "Hardest first, and wait for each to go into the water before the next. Never into cold water.";
+			}
+			if (l == "The heat") {
+				return "Keep it at a simmer while it steeps: small bubbles, never a rolling boil.";
+			}
+			if (l == "The steep") {
+				return "Give it time at a simmer before you seat the head and distil.";
+			}
+			if (l == "The cut") {
+				return "Only the clear drops: let the cloudy first ones fall in the slop dish, and pull the vial away when it clouds again. Not too much flame.";
+			}
+			return {};
+		}
+
+		void DrawResult(float W, float H)
+		{
+			auto* bg = ImGui::GetBackgroundDrawList();
+			Vignette(bg, W, H);
+			const double t = g_clock - g_servedAt;
+			const float  a = static_cast<float>(Clamp(t / 0.6, 0.0, 1.0));
+			const auto   rank = g_result.rank;
+			const ImU32  col = rank == hb::Rank::Master ? kGold : rank == hb::Rank::Failed ? IM_COL32(190, 150, 140, 255) : kWhite;
+			const auto   title = Upper(hb::RankName(rank));
+			const float  ty = S(70);
+			if (rank == hb::Rank::Master) {
+				Glow(bg, F.title, ImVec2(W * 0.5f - Measure(F.title, title, 0.12f) * 0.5f, ty), Alpha(kGold, 0.08f * a), title, 0.12f, S(8));
+			}
+			TextC(bg, F.title, W * 0.5f, ty, Alpha(col, a), title, 0.12f, 0.9f * a);
+			DiamondRule(bg, W * 0.5f, ty + F.title->FontSize + S(12), S(520));
+			TextC(bg, F.menu, W * 0.5f, ty + F.title->FontSize + S(26), Alpha(kGrey, a), Upper(g_givenName), 0.2f, 0.8f);
+			{
+				const double b = g_result.bonus;
+				const auto   s = std::abs(b) < 0.0005 ? std::string("As strong as the game's own") : fmt::format("{}{:.0f}% strength, duration and worth", b > 0 ? "+" : "-", std::abs(b) * 100.0);
+				TextC(bg, F.sans, W * 0.5f, ty + F.title->FontSize + S(64), Alpha(b < 0 ? IM_COL32(230, 170, 150, 255) : kWhite, a), s, 0.05f, 0.8f);
+			}
+			std::vector<std::pair<double, std::string>> tips;
+			for (int i = 0; i < g_result.count; ++i) {
+				if (g_result.lines[i].score < 0.8) {
+					if (auto adv = Advice(g_result.lines[i]); !adv.empty()) {
+						tips.emplace_back(g_result.lines[i].score, std::move(adv));
+					}
+				}
+			}
+			std::sort(tips.begin(), tips.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+			if (tips.size() > 2) {
+				tips.resize(2);
+			}
+			const float w = S(470), rowH = S(30);
+			float       tipsH = 0.0f;
+			for (const auto& tp : tips) {
+				tipsH += F.hand->CalcTextSizeA(F.hand->FontSize, FLT_MAX, w - S(60), tp.second.c_str()).y + S(6);
+			}
+			const float  h = S(30) + S(40) + rowH * static_cast<float>(g_result.count) + (tips.empty() ? 0.0f : S(44) + tipsH) + S(28);
+			const ImVec2 pos(W - w - S(40), H * 0.5f - h * 0.5f);
+			BeginArea("##verdict", pos, ImVec2(w, h));
+			auto* dl = ImGui::GetWindowDrawList();
+			Sheet(dl, pos, ImVec2(w, h), 1);
+			float y = pos.y + S(24);
+			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, "How it went");
+			y += S(42);
+			for (int i = 0; i < g_result.count; ++i) {
+				const auto& l = g_result.lines[i];
+				const ImU32 c = l.score >= 0.8 ? kGreenInk : l.score >= 0.5 ? kInk : kRubric;
+				const char* mark = l.score >= 0.8 ? "+" : l.score >= 0.5 ? "~" : "-";
+				TextC(dl, F.bookSC, pos.x + S(26), y - S(1), c, mark);
+				Text(dl, F.bookSCsm, ImVec2(pos.x + S(44), y + S(4)), kRubric, l.label, 0.04f);
+				Text(dl, F.hand, ImVec2(pos.x + w - S(30) - Measure(F.hand, l.verdict, 0), y), c, l.verdict);
+				y += rowH;
+			}
+			if (!tips.empty()) {
+				y += S(10);
+				dl->AddLine(ImVec2(pos.x + S(30), y), ImVec2(pos.x + w - S(30), y), Alpha(kInkSoft, 0.35f), 1.0f * g_ui);
+				y += S(10);
+				Text(dl, F.bookSCsm, ImVec2(pos.x + S(30), y + S(2)), kRubric, "Next time", 0.04f);
+				y += S(24);
+				for (const auto& tp : tips) {
+					y += Para(dl, F.hand, pos.x + S(30), y, w - S(60), kInkSoft, tp.second) + S(6);
+				}
+			}
+			ImGui::End();
+			BeginArea("##done", ImVec2(W * 0.5f - S(160), H - S(90)), ImVec2(S(320), S(60)));
+			if (MenuButton("done", "Done", W * 0.5f, H - S(80))) {
+				Post(Act::Done);
+			}
+			ImGui::End();
+		}
+
+		void DebugMarks()
+		{
+			if (!Config::Get().debugOverlay || g_phase != Phase::Brewing) {
+				return;
+			}
+			auto* dl = ImGui::GetForegroundDrawList();
+			auto  mark = [&](const Vec3& a_p, double a_r, ImU32 a_c) {
+				float sx = 0, sy = 0;
+				if (Scene::Project(a_p, sx, sy)) {
+					dl->AddCircle(ImVec2(sx, sy), (std::max)(S(12), static_cast<float>(a_r) * Scene::PixelsPerUnit(a_p)), a_c, 24, 1.5f);
+				}
+			};
+			mark(KnobAt(), 1.2, IM_COL32(255, 200, 80, 200));
+			mark(g_vialAt + Vec3{ 0, 0, L::kVialH * 0.5 }, 1.8, IM_COL32(120, 200, 255, 200));
+			mark(HeadAt(), 2.4, IM_COL32(255, 140, 80, 200));
+			mark(PestleTop(), 1.4, IM_COL32(200, 200, 200, 200));
+			mark(MouthAt() + Vec3{ 0, 0, 1.0 }, 3.2, IM_COL32(120, 255, 120, 200));
+			mark(MortarAt() + Vec3{ 0, 0, L::kMortarRim * 0.6 }, L::kMortarR + 0.5, IM_COL32(200, 200, 200, 120));
+			for (int k = 0; k < static_cast<int>(P.dishes.size()); ++k) {
+				mark(DishAt(k) + Vec3{ 0, 0, 0.8 }, L::kDishR + 0.8, IM_COL32(220, 180, 120, 160));
+			}
+			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
+				mark(RackAt(i) + Vec3{ 0, 0, 1.0 }, 2.6, IM_COL32(160, 220, 160, 160));
+			}
+		}
+
+		class MenuWatch final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
+		{
+		public:
+			RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_e, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+			{
+				if (a_e && !a_e->opening && std::string_view(a_e->menuName.c_str()) == RE::CraftingMenu::MENU_NAME) {
+					SKSE::GetTaskInterface()->AddTask([] {
+						std::lock_guard lk(g_mtx);
+						if (Scene::IsOpen()) {
+							CloseLab();  // the lab went away under us
+						}
+					});
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+	}
+
+	void OnDataLoaded()
+	{
+		Kit::Resolve();
+		Scene::Register();
+		Potions::OnDataLoaded();
+		Potions::SetOnBrewed([] { OpenLab(); });
+		{
+			std::vector<std::string> ours;
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial" }) {
+				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
+			}
+			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
+				const auto& m = Kit::Get(static_cast<Kit::Role>(k));
+				if (m.vanilla && !m.path.empty()) {
+					ours.push_back(m.path);
+				}
+			}
+			Scene::Preload(ours);
+		}
+		static MenuWatch s_watch;
+		if (auto* ui = RE::UI::GetSingleton()) {
+			ui->AddEventSink<RE::MenuOpenCloseEvent>(&s_watch);
+		}
+	}
+
+	void OnGameLoaded()
+	{
+		std::lock_guard lk(g_mtx);
+		if (Scene::IsOpen()) {
+			CloseLab();
+		}
+	}
+
+	void Tick(float a_dt)
+	{
+		std::lock_guard lk(g_mtx);
+		const double    dt = std::clamp(static_cast<double>(a_dt), 0.001, 0.05);
+		g_clock += dt;
+		ProcessActs();
+		if (g_phase == Phase::Idle) {
+			return;
+		}
+		HandleKeys();
+		if (g_phase == Phase::Brewing && !g_confirm && !g_help) {
+			HandleInput(dt);
+		} else {
+			Overlay::TakePresses();  // the buttons are ImGui's
+			if (g_hold != Hold::None) {
+				Cancel();
+			}
+			g_overFlask = false;
+		}
+		if (g_phase == Phase::Brewing || g_phase == Phase::Ask) {
+			Step(dt);
+		}
+		Look3D();
+	}
+
+	void Abort()
+	{
+		std::lock_guard lk(g_mtx);
+		spdlog::error("The lab hit a problem and was closed; the game's own potion is kept");
+		CloseLab();
+	}
+
+	void SetupUi(float a_screenH) { Ui::Setup(a_screenH); }
+
+	void DrawUi()
+	{
+		std::lock_guard lk(g_mtx);
+		if (!Scene::IsOpen() || g_phase == Phase::Idle) {
+			return;
+		}
+		Ui::LoadArt();
+		auto& io = ImGui::GetIO();
+		io.MouseDrawCursor = false;
+		const float W = io.DisplaySize.x, H = io.DisplaySize.y;
+		switch (g_phase) {
+		case Phase::Ask:
+			AskCard(W, H);
+			break;
+		case Phase::Brewing:
+			Vignette(ImGui::GetBackgroundDrawList(), W, H);
+			StepsCard();
+			HintLine(W, H);
+			StopperButton(W, H);
+			if (g_confirm) {
+				ConfirmBox(W, H);
+			}
+			if (g_help) {
+				HelpBox(W);
+			}
+			break;
+		case Phase::Result:
+			DrawResult(W, H);
+			break;
+		default:
+			break;
+		}
+		KeyBar(W, H);
+		ToastLine(W, H);
+		DebugMarks();
+		Ui::Cursor(g_hold != Hold::None ? IM_COL32(255, 226, 170, 245) : IM_COL32(241, 238, 232, 245));
+	}
+
+	void Save(SKSE::SerializationInterface* a_intfc) { Potions::Save(a_intfc); }
+	void Load(SKSE::SerializationInterface* a_intfc) { Potions::Load(a_intfc); }
+	void Revert(SKSE::SerializationInterface*) { Potions::Revert(); }
+}

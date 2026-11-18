@@ -1,0 +1,59 @@
+// Hearthbrew - brew potions by hand in Skyrim Special Edition.
+// Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
+#pragma once
+
+#include <map>
+#include <set>
+#include <string>
+
+// Data\SKSE\Plugins\Hearthbrew.ini
+namespace Config
+{
+	// the sounds that can be turned up or down one by one: their names (a file's name without its take number) and
+	// what the settings page calls them
+	inline constexpr const char* kSoundNames[] = { "grind", "pour", "clink", "drip", "knob", "cork", "plop", "loop_flame", "loop_simmer",
+		"loop_boil", "done", "fizzle" };
+	inline constexpr const char* kSoundLabels[] = { "Pestle in the mortar", "Pouring powder", "Glass and stone set down", "Drops off the spout",
+		"The burner's knob", "The cork", "Powder into the water", "The burner's flame", "Simmering", "Boiling", "Done chime", "Failed brew" };
+
+	struct Values
+	{
+		bool  enabled = true;       // off: the alchemy lab is the game's own, as if we weren't here
+		bool  ask = true;           // ask Quick Brew or Brew by Hand after each potion (off: always by hand)
+
+		// The potions
+		float maxBonus = 20.0f;      // percent a Master potion adds to the game's (strength, duration, price)
+		float failedPenalty = 5.0f;  // percent a Failed one loses
+		std::string names[5]{ "Failed {name}", "Apprentice {name}", "Adept {name}", "Expert {name}", "Master {name}" };
+
+		// The lab on screen
+		float tiltDeg = 40.0f;      // how far you look down on it
+		float zoom = 1.0f;          // > 1 closer, < 1 further back
+
+		// Play
+		float mouseSpeed = 1.0f;
+		float uiScale = 1.0f;
+		bool  sound = true;         // all of the lab's sounds
+		float volume = 0.6f;        // the lab: the pestle, the pouring, the drops
+		float ambience = 1.0f;      // the loops: the flame, the simmer, the boil
+		float effectsVolume = 1.0f; // menu clicks
+		// each sound on its own (by its file's name, without the take number): 1 as it is, 0 off, up to 2
+		std::map<std::string, float> soundLevels;
+		bool  hints = true;         // the line at the bottom saying what to do next
+		bool  tips = true;          // a short tip the first time each step comes up
+		int   padStyle = 0;         // the controller's button names: 0 Xbox, 1 PlayStation
+
+		// Diagnostics
+		bool debugOverlay = false;  // draws where the mouse can grab things
+		bool logInput = false;
+	};
+
+	const Values& Get();
+	Values&       Edit();  // the in-game settings page changes these live
+	void          Load();
+	void          Save();  // writes them back to the INI
+	// The first-time tips already shown (kept in the INI under [Tips], apart from the settings)
+	bool          TipSeen(const char* a_name);
+	void          MarkTipSeen(const char* a_name);
+	void          ResetTips();
+}

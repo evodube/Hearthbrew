@@ -132,7 +132,8 @@ static Result Careful(const double* h, int n, bool a_print, double a_max = kMaxB
 	while (k.f.Steeped() < 1.0) {
 		k.HoldAt(0.6, kDt);
 	}
-	// up to distil: the heads into the slop dish, the heart into the vial, pulled away when it clouds
+	// the head on, up to distil: the heads into the slop dish, the heart into the vial, pulled away when it clouds
+	k.f.SetHead(true);
 	int guard = 0;
 	while (!k.f.Done() && ++guard < 60 * 300) {
 		k.HoldAt(0.88, kDt);
@@ -189,6 +190,7 @@ static void TestMiddling()
 	}
 	k.f.Pour(0, 1.0);
 	k.HoldAt(0.6, 16.0);
+	k.f.SetHead(true);
 	k.f.SetVial(true);
 	int guard = 0;
 	while (!k.f.Done() && ++guard < 60 * 300) {
@@ -220,6 +222,7 @@ static void TestScorch()
 	while (k.f.Steeped() < 1.0) {
 		k.HoldAt(0.6, kDt);
 	}
+	k.f.SetHead(true);
 	k.b.SetWick(1.0);
 	int guard = 0;
 	while (!k.f.Done() && ++guard < 60 * 300) {
@@ -253,9 +256,12 @@ static void TestSealed()
 	k.HoldAt(0.6, 15.0);
 	k.f.Pour(0, 1.0);
 	k.f.Pour(1, 1.0);
-	k.HoldAt(0.9, 20.0);
-	CHECK(k.f.Dripping(), "distilling once all is in and it boils");
-	CHECK(!k.f.Pour(0, 0.5), "nothing more goes in once it's distilling");
+	k.HoldAt(0.9, 10.0);
+	CHECK(!k.f.Dripping(), "no head, no distilling: it boils away");
+	k.f.SetHead(true);
+	k.HoldAt(0.9, 10.0);
+	CHECK(k.f.Dripping(), "distilling once the head's on and it boils");
+	CHECK(!k.f.Pour(0, 0.5), "nothing more goes in with the head on");
 	int intoVial = 0;
 	const int drops = k.f.TakeDrops(intoVial);
 	CHECK(drops > 0 && intoVial == 0, "drops into the slop dish: %d (%d in the vial)", drops, intoVial);
