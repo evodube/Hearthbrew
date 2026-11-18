@@ -25,7 +25,8 @@ namespace Brew
 		constexpr double kCarryZ = 7.0;      // how high things are carried
 		constexpr double kDishFull = 1.5;    // a dish holds this many doses of its powder
 		constexpr double kPourRate = 0.55;   // doses a second, tipped over the flask
-		constexpr double kHeadLift = 5.0;    // the alembic's head, lifted off the neck
+		constexpr double kHeadLift = 8.0;    // the alembic's head, lifted off the neck (room to pour under it)
+		constexpr double kPourZ = L::kNeckTop + 3.0;  // a dish is carried this high, to pour into the neck
 
 		// ---------------------------------------------------------------- small helpers
 		double Clamp(double v, double a, double b) { return v < a ? a : v > b ? b : v; }
@@ -446,12 +447,16 @@ namespace Brew
 			if (Game(Kit::Role::Mortar)) {
 				const auto& km = Kit::Get(Kit::Role::Mortar);
 				const auto  names = Scene::ShapeNames(P.mortar);
-				bool        split = false;
+				// (split only if some parts are the pestle and some aren't)
+				bool anyPestle = false, anyMortar = false;
 				for (const auto& n : names) {
+					bool p = false;
 					for (const auto& w : km.pestleShapes) {
-						split |= n.find(w) != std::string::npos;
+						p |= n.find(w) != std::string::npos;
 					}
+					(p ? anyPestle : anyMortar) = true;
 				}
+				const bool split = anyPestle && anyMortar;
 				const auto& kp = Kit::Get(Kit::Role::Pestle);
 				const bool  samePestle = kp.vanilla && _stricmp(kp.path.c_str(), km.path.c_str()) == 0;
 				if (split && samePestle) {
@@ -495,7 +500,8 @@ namespace Brew
 			P.alembic = Ours("Alembic");
 			// the slop dish under the spout, and the vial (the potion's own bottle)
 			P.slop = KitAdd(Kit::Role::Slop);
-			Settle(P.slop, Kit::Role::Slop, VialUnderAt() + Vec3{ 0.0, 0.0, 0.0 }, { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 0.0 }, 0.0, false, VialUnderAt());
+			// (no taller than a third of the vial, so the vial stands up out of it)
+			Settle(P.slop, Kit::Role::Slop, VialUnderAt(), { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 2.6 }, 0.0, false, VialUnderAt());
 			{
 				auto* m = g_brew.potion ? g_brew.potion->As<RE::TESModel>() : nullptr;
 				if (m && m->GetModel() && *m->GetModel()) {
@@ -736,7 +742,7 @@ namespace Brew
 					}
 					g_hold = Hold::Dish;
 					g_held = d;
-					g_carry = DishAt(d) + Vec3{ 0, 0, kCarryZ };
+					g_carry = DishAt(d) + Vec3{ 0, 0, kPourZ };
 					Audio::Take("clink_", 0.4f);
 					return;
 				}
@@ -829,8 +835,8 @@ namespace Brew
 				g_overDish = DishUnder(mx, my);
 				break;
 			case Hold::Dish:
-				if (OnPlane(mx, my, kCarryZ + 6.0, x, y)) {
-					g_carry = { x, y, kCarryZ + 6.0 };
+				if (OnPlane(mx, my, kPourZ, x, y)) {
+					g_carry = { x, y, kPourZ };
 				}
 				break;
 			case Hold::Knob:
@@ -1198,7 +1204,7 @@ namespace Brew
 				Scene::Place(P.alembic, pivot + Vec3{ 0, 0, up } - tilt.Rotate(pivot), tilt, 1.0f);
 			}
 			// ---- the vial: under the spout or aside (the potion's own bottle, stood up to the vial's height)
-			{
+			if (g_phase != Phase::Result) {
 				Pose p;
 				if (FitBox(P.vial, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
 					Apply(P.vial, p);
@@ -1373,12 +1379,12 @@ namespace Brew
 				const auto& r = f.At(g_inMortar);
 				const auto& in = g_ings[g_inMortar];
 				if (r.Paste()) {
-					return "Ground to paste. Drag the mortar to a dish to tip it out";
+					return "Ground to paste. Drag the mortar by its rim to a dish to tip it out";
 				}
 				if (r.ground < r.Target() - 0.06) {
 					return fmt::format("Hold the pestle and grind in circles: the {} wants {}", in.name, GrindWord(r.Target()));
 				}
-				return "Ground. Drag the mortar to a dish to tip the powder out";
+				return "Ground. Drag the mortar by its rim to a dish to tip the powder out";
 			}
 			bool anyRack = false, anyDish = false;
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
@@ -1618,7 +1624,7 @@ namespace Brew
 		{
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
-				"Tip it out: drag the mortar over an empty dish and let go.",
+				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
 				"Heat: drag the burner's knob up. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
