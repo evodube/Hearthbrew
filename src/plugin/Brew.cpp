@@ -25,7 +25,6 @@ namespace Brew
 		constexpr double kCarryZ = 7.0;      // how high things are carried
 		constexpr double kDishFull = 1.5;    // a dish holds this many doses of its powder
 		constexpr double kPourRate = 0.55;   // doses a second, tipped over the flask
-		constexpr double kHeadLift = 8.0;    // the alembic's head, lifted off the neck (room to pour under it)
 		constexpr double kPourZ = L::kNeckTop + 3.0;  // a dish is carried this high, to pour into the neck
 
 		// ---------------------------------------------------------------- small helpers
@@ -112,6 +111,8 @@ namespace Brew
 			Scene::Id           whole = -1;   // its own mesh
 			Scene::Id           powder = -1;  // its powder (in the mortar, then in its dish)
 			Scene::Id           pool = -1;    // a liquid's pool, in its dish
+			Scene::Id           standIn = -1;  // shown in place of its own mesh, if that never shows
+			double              waited = 0.0;  // how long its own mesh has taken to show
 			Potions::Prep       prep = Potions::Prep::Grind;
 			float               colour[3]{ 0.8f, 0.6f, 0.25f };
 			bool Grinds() const { return prep == Potions::Prep::Grind; }
@@ -135,6 +136,7 @@ namespace Brew
 			std::vector<std::pair<Scene::Id, int>> decor;
 			std::array<bool, static_cast<int>(Kit::Role::Count)> game{};  // the game's own mesh (fitted), not ours
 			bool pestleOurs = true;                                        // the pestle is ours (not split from the game's)
+			bool splitting = false;                                        // the game's mortar being split into bowl and pestle
 		};
 
 		// Something of the game's, fitted into the space the lab gives it
@@ -474,6 +476,16 @@ namespace Brew
 				} else if (kp.vanilla && !samePestle) {
 					P.pestle = Scene::Add(kp.path);  // a pestle of its own, named in the INI
 					P.pestleOurs = P.pestle < 0;
+				} else if (samePestle) {
+					// one shape: split by its pieces (the bowl, the long thin pestle), checked for a hole where the
+					// pestle was (Scene::SetPart; settled in SettleSplit)
+					Scene::SetPart(P.mortar, 1);
+					P.pestle = Scene::Add(km.path);
+					if (P.pestle >= 0) {
+						Scene::SetPart(P.pestle, 2);
+						P.pestleOurs = false;
+						P.splitting = true;
+					}
 				}
 				std::string list;
 				for (const auto& n : names) {
@@ -539,6 +551,42 @@ namespace Brew
 					in.pool = Ours("Liquid");
 					Scene::Hide(in.pool, true);
 				}
+			}
+		}
+
+		// The game's mortar, split: once it's done, keep it; if it couldn't be split, our pestle; if its bowl has a hole
+		// where the pestle was, our bowl dressed in its textures
+		void SettleSplit()
+		{
+			if (!P.splitting) {
+				return;
+			}
+			const int bowl = Scene::PartState(P.mortar), pestle = Scene::PartState(P.pestle);
+			if (bowl == 0 || pestle == 0) {
+				return;
+			}
+			P.splitting = false;
+			if (bowl == 2 || pestle == 2) {
+				// no pestle of its own to take: our bowl and pestle, both in the game's mortar's textures
+				std::string d, n;
+				Scene::TexturePaths(P.mortar, d, n);
+				Scene::Remove(P.pestle);
+				P.pestle = Ours("Pestle");
+				P.pestleOurs = true;
+				if (!d.empty()) {
+					Scene::SwapTextures(P.pestle, "Pestle", 0, d, n);
+				}
+			}
+			if (bowl == 2 || bowl == 3) {
+				std::string d, n;
+				Scene::TexturePaths(P.mortar, d, n);
+				Scene::Remove(P.mortar);
+				P.mortar = Ours("Mortar");
+				P.game[static_cast<int>(Kit::Role::Mortar)] = false;
+				if (!d.empty()) {
+					Scene::SwapTextures(P.mortar, "Mortar", 0, d, n);
+				}
+				spdlog::info("Lab: the game's mortar {}: our bowl wears its textures ({})", bowl == 3 ? "has a hole where its pestle was" : "couldn't be split", d);
 			}
 		}
 
@@ -688,7 +736,38 @@ namespace Brew
 		bool OnPlane(float a_mx, float a_my, double a_z, double& a_x, double& a_y) { return Scene::Unproject(a_mx, a_my, a_z, a_x, a_y); }
 
 		Vec3 PestleTop() { return g_pestleTip + Vec3{ 0.25, 0.15, 1.0 }.Normalized() * L::kPestleLen; }
-		Vec3 HeadAt() { return { L::kFlaskX, L::kFlaskY, L::kHeadTop - 1.0 + (1.0 - g_head) * kHeadLift }; }
+
+		// The alembic (made where it sits on the neck) laid down on the bench while it's off: on its side, its head and
+		// the end of its pipe both resting on the wood
+		void AlembicRest(Quat& a_q, Vec3& a_t)
+		{
+			const Quat   side = RotX(kPi * 0.5);
+			const Vec3   headLow{ L::kFlaskX, L::kFlaskY - 2.2, (L::kNeckTop + L::kHeadTop) * 0.5 };  // its head's side that'll be down
+			const Vec3   spoutLow{ L::kSpoutX, L::kSpoutY - 0.32, L::kSpoutZ };                         // and its pipe's end
+			const Vec3   h = side.Rotate(headLow), sp = side.Rotate(spoutLow);
+			const double tip = std::atan2(sp.z - h.z, sp.x - h.x);  // tipped about y so the pipe's end comes down too
+			a_q = RotY(tip) * side;
+			a_t = Vec3{ -9.0, 7.5, 0.0 } - a_q.Rotate(headLow);
+		}
+
+		// The alembic's pose now: lying on the bench .. seated, with a lift between
+		void AlembicPose(Quat& a_q, Vec3& a_t)
+		{
+			Quat rq;
+			Vec3 rt;
+			AlembicRest(rq, rt);
+			const double k = Smooth(g_head);
+			a_q = Quat::Nlerp(rq, Quat{}, k);
+			a_t = rt * (1.0 - k) + Vec3{ 0, 0, std::sin(k * kPi) * 6.0 };
+		}
+
+		Vec3 HeadAt()
+		{
+			Quat q;
+			Vec3 t;
+			AlembicPose(q, t);
+			return q.Rotate({ L::kFlaskX, L::kFlaskY, (L::kNeckTop + L::kHeadTop) * 0.5 }) + t;
+		}
 
 		bool OverMortar(float mx, float my) { return NearScreen(MortarAt() + Vec3{ 0, 0, L::kMortarRim * 0.6 }, mx, my, L::kMortarR + 0.5, 40.0f); }
 		int  DishUnder(float mx, float my)
@@ -1046,6 +1125,18 @@ namespace Brew
 			return s;
 		}
 
+		// A dish's height as it stands on the bench (the game's bowl, fitted; or ours)
+		double DishHeight(Scene::Id a_id)
+		{
+			Pose p;
+			Vec3 mn, mx;
+			if (Game(Kit::Role::Dish) && Scene::Bounds(a_id, mn, mx) &&
+				FitBox(a_id, Kit::Get(Kit::Role::Dish), {}, { 2 * L::kDishR, 2 * L::kDishR, 0.0 }, 0.0, false, p)) {
+				return (std::max)(0.5, (mx.z - mn.z) * p.s);
+			}
+			return 1.25;
+		}
+
 		// A heap of powder: its middle at a_at (its base), a_r across, wearing its ingredient's own skin
 		void Heap(Ing& in, const Vec3& a_at, double a_r, bool a_paste)
 		{
@@ -1057,17 +1148,18 @@ namespace Brew
 				return;
 			}
 			Scene::Place(in.powder, a_at, RotZ(Hash(static_cast<int>(&in - g_ings.data()), 3) * 6.0), static_cast<float>(a_r));
-			Scene::Stretch(in.powder, 1.0f, 1.0f, a_paste ? 0.32f : 0.45f);
+			Scene::Stretch(in.powder, 1.0f, 1.0f, a_paste ? 0.28f : 0.5f);
 			Scene::Hide(in.powder, false);
 			auto& lk = Scene::LookOf(in.powder);
 			if (auto* sk = in.whole >= 0 ? Scene::Skin(in.whole) : nullptr) {
-				lk.skin = sk;
-				lk.uv[0] = lk.uv[1] = 0.22f;
+				lk.skin = sk;  // its colour, ground fine
+				lk.uv[0] = lk.uv[1] = 0.08f;
 			}
-			// ground pale, as powders are; a paste darker and wet
-			lk.lift[0] = 0.86f, lk.lift[1] = 0.82f, lk.lift[2] = 0.74f, lk.lift[3] = a_paste ? 0.05f : 0.28f;
-			lk.tint[0] = lk.tint[1] = lk.tint[2] = a_paste ? 0.72f : 1.0f;
-			lk.fx[3] = a_paste ? 0.9f : 0.0f;
+			// a powder is dry, pale and dusty, with no shine; a paste darker and damp
+			lk.lift[0] = 0.8f, lk.lift[1] = 0.76f, lk.lift[2] = 0.68f, lk.lift[3] = a_paste ? 0.12f : 0.5f;
+			lk.tint[0] = lk.tint[1] = lk.tint[2] = a_paste ? 0.7f : 1.0f;
+			lk.fx[1] = a_paste ? 0.0f : 0.8f;  // dusted
+			lk.fx[3] = a_paste ? 0.35f : 0.0f;
 			lk.occludes = false;
 		}
 
@@ -1076,6 +1168,7 @@ namespace Brew
 			const double t = g_clock;
 			std::vector<Render3D::Sprite> sp;
 			Refit();
+			SettleSplit();
 			if (!g_flask) {
 				Scene::SetSprites(std::move(sp));
 				return;
@@ -1119,6 +1212,9 @@ namespace Brew
 					const auto&  rg = g_flask->At(g_inMortar);
 					const double whole = Clamp(1.0 - rg.ground * 1.25, 0.0, 1.0);
 					const Vec3   c = base + T.Rotate(Vec3{ 0, 0, FloorZ() - 0.2 });
+					if (in.standIn >= 0) {
+						Scene::Hide(in.standIn, true);  // (straight to its powder)
+					}
 					if (in.whole >= 0) {
 						if (whole > 0.05) {
 							const double len = 3.6 * (0.35 + 0.65 * whole);
@@ -1135,10 +1231,32 @@ namespace Brew
 				auto& in = g_ings[i];
 				if (in.at == Ing::At::Rack || in.at == Ing::At::Held) {
 					const Vec3 at = in.at == Ing::At::Held ? g_carry : RackAt(i);
-					LayAlong(in.whole, at + Vec3{ 0, 0, LieHeight(in.whole, 4.4) * 0.5 }, { 1, 0.15, 0 }, 4.4, 0.0);
+					Lie        lie;
+					if (in.standIn < 0 && (in.whole < 0 || !LieOf(in.whole, lie))) {
+						in.waited += 1.0 / 60.0;
+						if (in.whole < 0 || in.waited > 1.5) {
+							spdlog::warn("Lab: the {}'s own mesh ({}) didn't show: a stand-in is used", in.name, in.model.empty() ? "none" : in.model);
+							Scene::Remove(in.whole);
+							in.whole = -1;
+							in.standIn = Ours("Powder");
+						}
+					}
+					if (in.standIn >= 0) {
+						// a little heap of it, in its own colour if it's a liquid
+						Scene::Place(in.standIn, at, RotZ(i * 1.3), 1.6f);
+						Scene::Stretch(in.standIn, 1.0f, 1.0f, 0.7f);
+						Scene::Hide(in.standIn, false);
+						auto& lk = Scene::LookOf(in.standIn);
+						lk.lift[0] = in.colour[0], lk.lift[1] = in.colour[1], lk.lift[2] = in.colour[2], lk.lift[3] = in.Liquid() ? 0.7f : 0.2f;
+					} else {
+						LayAlong(in.whole, at + Vec3{ 0, 0, LieHeight(in.whole, 4.4) * 0.5 }, { 1, 0.15, 0 }, 4.4, 0.0);
+					}
 					Scene::Hide(in.powder, true);
-				} else if (in.at == Ing::At::Dish) {
-					Scene::Hide(in.whole, true);
+				} else {
+					Scene::Hide(in.standIn, true);
+					if (in.at == Ing::At::Dish) {
+						Scene::Hide(in.whole, true);
+					}
 				}
 			}
 			// ---- the dishes, and the powder in each; the held one carried and tipping over the flask
@@ -1165,13 +1283,16 @@ namespace Brew
 				if (const int i = IngInDish(d); i >= 0) {
 					auto&        in = g_ings[i];
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
+					const double dh = DishHeight(id);
 					if (in.Liquid()) {
-						// a pool, level whichever way the dish tips (and gone once it's poured)
+						// a pool inside the bowl, level whichever way the dish tips (and gone once it's poured): a bowl
+						// narrows to its floor, so the lower it sits the smaller it is
 						Scene::Hide(in.powder, true);
 						if (in.pool >= 0) {
-							const double r = L::kDishR * (0.45 + 0.4 * std::sqrt(full));
+							const double z = dh * (0.22 + 0.33 * full);
+							const double r = L::kDishR * (0.42 + 0.3 * (z / dh));
 							Scene::Hide(in.pool, full < 0.02);
-							Scene::Place(in.pool, base + T.Rotate(Vec3{ 0, 0, 0.3 + 0.5 * full }), RotZ(g_clock * 0.2), 1.0f);
+							Scene::Place(in.pool, base + T.Rotate(Vec3{ 0, 0, z }), RotZ(g_clock * 0.2), 1.0f);
 							Scene::Stretch(in.pool, static_cast<float>(r), static_cast<float>(r), 1.0f);
 							auto& lk = Scene::LookOf(in.pool);
 							lk.lift[0] = in.colour[0], lk.lift[1] = in.colour[1], lk.lift[2] = in.colour[2], lk.lift[3] = 0.95f;
@@ -1181,7 +1302,8 @@ namespace Brew
 							lk.fx[3] = 0.8f;  // wet
 						}
 					} else {
-						Heap(in, base + T.Rotate(Vec3{ 0, 0, 0.35 }), L::kDishR * 0.78 * std::sqrt(full), g_flask->At(i).Paste());
+						// on the bowl's floor, inside its sloping sides
+						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.2 }), L::kDishR * 0.55 * std::sqrt(full), g_flask->At(i).Paste());
 					}
 				}
 			}
@@ -1258,12 +1380,12 @@ namespace Brew
 					}
 				}
 			}
-			// ---- the alembic: seated on the neck, or lifted above it
+			// ---- the alembic: seated on the neck, or lying on the bench
 			{
-				const double up = (1.0 - Smooth(g_head)) * kHeadLift;
-				const Vec3   pivot = MouthAt();
-				const Quat   tilt = RotY(-(1.0 - Smooth(g_head)) * 0.12);
-				Scene::Place(P.alembic, pivot + Vec3{ 0, 0, up } - tilt.Rotate(pivot), tilt, 1.0f);
+				Quat q;
+				Vec3 tr;
+				AlembicPose(q, tr);
+				Scene::Place(P.alembic, tr, q, 1.0f);
 			}
 			// ---- the vial: under the spout or aside (the potion's own bottle, stood up to the vial's height)
 			if (g_phase != Phase::Result) {
@@ -1292,6 +1414,7 @@ namespace Brew
 					Scene::Hide(in.powder, true);
 					Scene::Hide(in.whole, true);
 					Scene::Hide(in.pool, true);
+					Scene::Hide(in.standIn, true);
 				}
 				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
 					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
@@ -1492,7 +1615,7 @@ namespace Brew
 				return "Keep it at a gentle simmer while it steeps: small bubbles, no boil";
 			}
 			if (!f.HeadOn()) {
-				return "Steeped. Click the alembic's head to seat it on the neck";
+				return "Steeped. Click the alembic (lying on the bench) to seat it on the flask's neck";
 			}
 			if (!f.Distilling()) {
 				return "Turn the flame up to distil";
@@ -1705,7 +1828,7 @@ namespace Brew
 				"Heat: drag the burner's knob up. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
-				"Distil: click the alembic's head to seat it, and turn the flame up. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
+				"Distil: click the alembic lying on the bench to seat it on the flask's neck, and turn the flame up. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
 				"Stopper the vial when you're done. The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
 			};
 			const float  w = S(600);

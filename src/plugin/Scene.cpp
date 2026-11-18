@@ -34,6 +34,11 @@ namespace Scene
 			std::vector<Swap> swaps;
 			std::vector<std::string> hideShapes;
 			std::vector<std::string> keepShapes;  // (when set: only the shapes whose names hold one of these)
+			// One part of a mesh split by its pieces (1 the bowl, 2 the pestle; 0 the whole): our own index buffers
+			// for each shape, holding only that part's triangles
+			int part = 0;
+			int partState = 0;  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
+			std::vector<std::tuple<int, ::ID3D11Buffer*, std::uint32_t>> partIb;  // shape index, its buffer, its index count
 		};
 
 		bool LeftOut(const Prop& a_p, RE::BSGeometry* a_geo)
@@ -235,8 +240,247 @@ namespace Scene
 			return true;
 		}
 
+		// Splits a mesh into a bowl and a pestle: its triangles in connected pieces (welded by position, across all its
+		// shapes, in the mesh's own space), the widest piece the bowl, the long thin pieces the pestle. Then checks the
+		// bowl for a hole where the pestle was (open edges low down inside the pestle's bounds): a modeller may have
+		// left out the faces the pestle hid.
+		void TrySplit(Prop& a_p)
+		{
+			if (a_p.measured || a_p.partState == 2 || !a_p.node) {
+				return;
+			}
+			struct Shape
+			{
+				int                        index;
+				std::vector<float>         pos;  // in the mesh's space
+				std::vector<std::uint16_t> idx;
+			};
+			std::vector<Shape> shapes;
+			bool               all = true;
+			int                index = -1;
+			RE::BSVisit::TraverseScenegraphGeometries(a_p.node.get(), [&](RE::BSGeometry* a_geo) {
+				++index;
+				Buffers bufs;
+				if (!BuffersOf(a_geo, bufs)) {
+					return RE::BSVisit::BSVisitControl::kContinue;
+				}
+				const auto id = (reinterpret_cast<std::uint64_t>(bufs.vb) ^ (static_cast<std::uint64_t>(bufs.vertexCount) << 48) ^ (bufs.desc * 0x9E3779B97F4A7C15ull)) + 0x5157;
+				Shape sh{ index, {}, {} };
+				if (!Render3D::GeometryResult(id, sh.pos, sh.idx)) {
+					Render3D::RequestGeometry(id, bufs.vb, bufs.ib, bufs.desc, bufs.vertexCount, bufs.indexCount);
+					all = false;
+					return RE::BSVisit::BSVisitControl::kContinue;
+				}
+				float rot[9], pos[3], sc;
+				Relative(a_p.node->world, a_geo->world, rot, pos, sc);
+				for (std::size_t k = 0; k + 2 < sh.pos.size(); k += 3) {
+					const float v[3] = { sh.pos[k], sh.pos[k + 1], sh.pos[k + 2] };
+					for (int i = 0; i < 3; ++i) {
+						sh.pos[k + i] = (rot[i * 3] * v[0] + rot[i * 3 + 1] * v[1] + rot[i * 3 + 2] * v[2]) * sc + pos[i];
+					}
+				}
+				shapes.push_back(std::move(sh));
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+			if (!all || shapes.empty()) {
+				if (++a_p.tries > 120) {
+					a_p.partState = 2;
+					spdlog::warn("Split {}: its triangles never came back from the graphics card", a_p.model);
+				}
+				return;
+			}
+			// every vertex, welded by position; each triangle joins its three
+			std::vector<std::size_t> base;
+			std::size_t              total = 0;
+			for (const auto& sh : shapes) {
+				base.push_back(total);
+				total += sh.pos.size() / 3;
+			}
+			std::vector<int>                         weld(total);
+			std::unordered_map<std::uint64_t, int>   keys;
+			std::vector<std::array<float, 3>>        wpos;
+			for (std::size_t s2 = 0; s2 < shapes.size(); ++s2) {
+				const auto& sh = shapes[s2];
+				for (std::size_t v = 0; v < sh.pos.size() / 3; ++v) {
+					const auto q = [&](int i) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::lround(sh.pos[v * 3 + i] * 200.0f)) & 0x1FFFFF); };
+					const std::uint64_t key = q(0) | (q(1) << 21) | (q(2) << 42);
+					auto [it, fresh] = keys.try_emplace(key, static_cast<int>(wpos.size()));
+					if (fresh) {
+						wpos.push_back({ sh.pos[v * 3], sh.pos[v * 3 + 1], sh.pos[v * 3 + 2] });
+					}
+					weld[base[s2] + v] = it->second;
+				}
+			}
+			std::vector<int> parent(wpos.size());
+			for (std::size_t i = 0; i < parent.size(); ++i) {
+				parent[i] = static_cast<int>(i);
+			}
+			std::function<int(int)> find = [&](int x) {
+				while (parent[x] != x) {
+					parent[x] = parent[parent[x]];
+					x = parent[x];
+				}
+				return x;
+			};
+			auto tri = [&](std::size_t s2, std::size_t t, int k) {
+				const auto v = shapes[s2].idx[t * 3 + k];
+				return v < shapes[s2].pos.size() / 3 ? weld[base[s2] + v] : -1;
+			};
+			for (std::size_t s2 = 0; s2 < shapes.size(); ++s2) {
+				for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
+					const int a = tri(s2, t, 0), b = tri(s2, t, 1), c = tri(s2, t, 2);
+					if (a < 0 || b < 0 || c < 0) {
+						continue;
+					}
+					parent[find(a)] = find(b);
+					parent[find(b)] = find(c);
+				}
+			}
+			// the pieces: their bounds and their triangles
+			struct Piece
+			{
+				hb::Vec3 lo{ 1e9, 1e9, 1e9 }, hi{ -1e9, -1e9, -1e9 };
+				int      tris = 0;
+				double   d[3]{};  // its sides, longest first
+			};
+			std::unordered_map<int, Piece> pieces;
+			for (std::size_t w = 0; w < wpos.size(); ++w) {
+				auto& pc = pieces[find(static_cast<int>(w))];
+				const auto& v = wpos[w];
+				pc.lo = { (std::min)(pc.lo.x, double(v[0])), (std::min)(pc.lo.y, double(v[1])), (std::min)(pc.lo.z, double(v[2])) };
+				pc.hi = { (std::max)(pc.hi.x, double(v[0])), (std::max)(pc.hi.y, double(v[1])), (std::max)(pc.hi.z, double(v[2])) };
+			}
+			for (std::size_t s2 = 0; s2 < shapes.size(); ++s2) {
+				for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
+					if (const int a = tri(s2, t, 0); a >= 0) {
+						++pieces[find(a)].tris;
+					}
+				}
+			}
+			int    bowl = -1;
+			double bowlMid = -1.0;
+			for (auto& [root, pc] : pieces) {
+				double e[3] = { pc.hi.x - pc.lo.x, pc.hi.y - pc.lo.y, pc.hi.z - pc.lo.z };
+				std::sort(e, e + 3, std::greater<double>());
+				std::copy(e, e + 3, pc.d);
+				if (pc.tris > 0 && pc.d[1] > bowlMid) {
+					bowlMid = pc.d[1];
+					bowl = root;
+				}
+			}
+			std::set<int> pestle;
+			hb::Vec3      plo{ 1e9, 1e9, 1e9 }, phi{ -1e9, -1e9, -1e9 };
+			for (const auto& [root, pc] : pieces) {
+				if (root == bowl || pc.tris == 0 || bowl < 0) {
+					continue;
+				}
+				const double elong = pc.d[0] / (std::max)(pc.d[1], 1e-3);
+				if (elong >= 1.8 && pc.d[0] >= 0.4 * pieces[bowl].d[0]) {
+					pestle.insert(root);
+					plo = { (std::min)(plo.x, pc.lo.x), (std::min)(plo.y, pc.lo.y), (std::min)(plo.z, pc.lo.z) };
+					phi = { (std::max)(phi.x, pc.hi.x), (std::max)(phi.y, pc.hi.y), (std::max)(phi.z, pc.hi.z) };
+				}
+			}
+			if (pestle.empty()) {
+				a_p.partState = 2;
+				std::string list;
+				for (const auto& [root, pc] : pieces) {
+					list += fmt::format(" [{} triangles, {:.1f} x {:.1f} x {:.1f}]", pc.tris, pc.d[0], pc.d[1], pc.d[2]);
+				}
+				spdlog::warn("Split {}: no pestle found among its {} pieces:{}", a_p.model, pieces.size(), list);
+				return;
+			}
+			// a hole in the bowl where the pestle was: open edges (used by one triangle) low down inside the pestle's bounds
+			int holeEdges = 0, openEdges = 0;
+			if (a_p.part == 1) {
+				std::unordered_map<std::uint64_t, int> edges;
+				for (std::size_t s2 = 0; s2 < shapes.size(); ++s2) {
+					for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
+						int v[3] = { tri(s2, t, 0), tri(s2, t, 1), tri(s2, t, 2) };
+						if (v[0] < 0 || pestle.count(find(v[0]))) {
+							continue;
+						}
+						for (int k = 0; k < 3; ++k) {
+							const int a = (std::min)(v[k], v[(k + 1) % 3]), b = (std::max)(v[k], v[(k + 1) % 3]);
+							++edges[(static_cast<std::uint64_t>(a) << 32) | static_cast<std::uint32_t>(b)];
+						}
+					}
+				}
+				const auto&  bw = pieces[bowl];
+				const double top = bw.lo.z + 0.85 * (bw.hi.z - bw.lo.z);
+				const double pad = 0.05 * pieces[bowl].d[0];
+				for (const auto& [key, n] : edges) {
+					if (n != 1) {
+						continue;
+					}
+					++openEdges;
+					const auto& a = wpos[key >> 32];
+					const auto& b = wpos[key & 0xFFFFFFFF];
+					const double m[3] = { (a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5 };
+					if (m[0] > plo.x - pad && m[0] < phi.x + pad && m[1] > plo.y - pad && m[1] < phi.y + pad && m[2] > plo.z - pad && m[2] < phi.z + pad && m[2] < top) {
+						++holeEdges;
+					}
+				}
+			}
+			// this part's triangles, shape by shape, in buffers of our own
+			std::vector<std::tuple<int, ::ID3D11Buffer*, std::uint32_t>> ibs;
+			hb::Vec3 lo{ 1e9, 1e9, 1e9 }, hi{ -1e9, -1e9, -1e9 };
+			bool     ok = true;
+			for (std::size_t s2 = 0; s2 < shapes.size() && ok; ++s2) {
+				std::vector<std::uint16_t> mine;
+				for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
+					const int a = tri(s2, t, 0);
+					if (a < 0 || (pestle.count(find(a)) != 0) != (a_p.part == 2)) {
+						continue;
+					}
+					for (int k = 0; k < 3; ++k) {
+						const auto v = shapes[s2].idx[t * 3 + k];
+						mine.push_back(v);
+						const float* q = &shapes[s2].pos[static_cast<std::size_t>(v) * 3];
+						lo = { (std::min)(lo.x, double(q[0])), (std::min)(lo.y, double(q[1])), (std::min)(lo.z, double(q[2])) };
+						hi = { (std::max)(hi.x, double(q[0])), (std::max)(hi.y, double(q[1])), (std::max)(hi.z, double(q[2])) };
+					}
+				}
+				if (mine.empty()) {
+					continue;
+				}
+				auto* ib = Render3D::MakeIndexBuffer(mine);
+				if (!ib) {
+					ok = false;  // (the graphics card isn't ready: next frame)
+					break;
+				}
+				ibs.emplace_back(shapes[s2].index, ib, static_cast<std::uint32_t>(mine.size()));
+			}
+			if (!ok || ibs.empty()) {
+				for (auto& [i, ib, n] : ibs) {
+					ib->Release();
+				}
+				if (ok) {
+					a_p.partState = 2;
+				}
+				return;
+			}
+			a_p.partIb = std::move(ibs);
+			a_p.bmin = lo;
+			a_p.bmax = hi;
+			a_p.fmin = lo;
+			a_p.fmax = hi;
+			a_p.flatIndex = -1;
+			a_p.measured = true;
+			a_p.partState = holeEdges > 3 ? 3 : 1;
+			if (a_p.part == 1) {
+				spdlog::info("Split {}: {} pieces; the bowl {} triangles, the pestle {} piece(s); the bowl has {} open edges, {} where the pestle was{}",
+					a_p.model, pieces.size(), pieces[bowl].tris, pestle.size(), openEdges, holeEdges,
+					holeEdges > 3 ? ": a hole, so our own bowl wears its textures instead" : ": whole");
+			}
+		}
+
 		void TryBounds(Prop& a_p)
 		{
+			if (a_p.part != 0) {
+				TrySplit(a_p);
+				return;
+			}
 			if (a_p.measured || !a_p.node) {
 				return;
 			}
@@ -545,6 +789,11 @@ namespace Scene
 		if (p.node && g_root) {
 			g_root->DetachChild2(p.node.get());
 		}
+		for (auto& [i, ib, n] : p.partIb) {
+			if (ib) {
+				ib->Release();
+			}
+		}
 		p = Prop{};
 	}
 
@@ -628,6 +877,44 @@ namespace Scene
 			g_props[a_id].asked = false;
 		}
 	}
+
+	bool TexturePaths(Id a_id, std::string& a_diffuse, std::string& a_normal)
+	{
+		if (!Valid(a_id) || !g_props[a_id].node) {
+			return false;
+		}
+		bool found = false;
+		RE::BSVisit::TraverseScenegraphGeometries(g_props[a_id].node.get(), [&](RE::BSGeometry* a_geo) {
+			auto* prop = a_geo ? a_geo->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
+			auto* lit = prop ? netimmerse_cast<RE::BSLightingShaderProperty*>(prop) : nullptr;
+			auto* mat = lit ? static_cast<RE::BSLightingShaderMaterialBase*>(lit->material) : nullptr;
+			auto* set = mat ? mat->textureSet.get() : nullptr;
+			if (!set) {
+				return RE::BSVisit::BSVisitControl::kContinue;
+			}
+			const char* d = set->GetTexturePath(RE::BSTextureSet::Texture::kDiffuse);
+			const char* n = set->GetTexturePath(RE::BSTextureSet::Texture::kNormal);
+			a_diffuse = d ? d : "";
+			a_normal = n ? n : "";
+			found = !a_diffuse.empty();
+			return found ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
+		});
+		return found;
+	}
+
+	void SetPart(Id a_id, int a_part)
+	{
+		if (Valid(a_id)) {
+			auto& p = g_props[a_id];
+			p.part = a_part;
+			p.partState = 0;
+			p.measured = false;
+			p.asked = false;
+			p.tries = 0;
+		}
+	}
+
+	int PartState(Id a_id) { return Valid(a_id) ? g_props[a_id].partState : 2; }
 
 	std::vector<std::string> ShapeNames(Id a_id)
 	{
@@ -839,6 +1126,9 @@ namespace Scene
 				continue;
 			}
 			TryBounds(p);
+			if (p.part != 0 && !p.measured) {
+				continue;  // (split, but not yet)
+			}
 			int shapeIndex = -1;
 			RE::BSVisit::TraverseScenegraphGeometries(p.node.get(), [&](RE::BSGeometry* a_geo) {
 				++shapeIndex;
@@ -867,6 +1157,20 @@ namespace Scene
 				it.ib = bufs.ib;
 				it.desc = bufs.desc;
 				it.indexCount = bufs.indexCount;
+				if (p.part != 0) {
+					// only this part's triangles (nothing of it in this shape: the shape isn't drawn)
+					bool found = false;
+					for (const auto& [si, ib, n] : p.partIb) {
+						if (si == shapeIndex) {
+							it.ib = ib;
+							it.indexCount = n;
+							found = true;
+						}
+					}
+					if (!found) {
+						return RE::BSVisit::BSVisitControl::kContinue;
+					}
+				}
 				it.vertexCount = bufs.vertexCount;
 				it.name = a_geo->name.c_str();
 				// The geometry's place, with the prop's stretches: along its own axes (inside its rotation) and along the

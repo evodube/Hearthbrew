@@ -838,6 +838,23 @@ float4 PSComposite(FSOut i) : SV_Target
 		};
 		std::unordered_map<std::uint64_t, Measured> g_measured;
 
+		// the meshes waiting to be read whole (for splitting), and what came back
+		struct GeometryJob
+		{
+			std::uint64_t id;
+			ID3D11Buffer* vb;
+			ID3D11Buffer* ib;
+			std::uint64_t desc;
+			std::uint32_t vertexCount, indexCount;
+		};
+		struct Geometry
+		{
+			std::vector<float>         pos;
+			std::vector<std::uint16_t> idx;
+		};
+		std::vector<GeometryJob>                    g_geomJobs;
+		std::unordered_map<std::uint64_t, Geometry> g_geoms;
+
 		ID3DBlob* CompileNow(const char* a_entry, const char* a_target);
 		// the shaders compiled ahead, off the main thread, while the game loads (they took a moment the first time the
 		// kitchen opened): each taken from here once it's in, or compiled then if it isn't
@@ -1240,6 +1257,65 @@ float4 PSComposite(FSOut i) : SV_Target
 			e.vb = a_job.vb;  // the job's reference, kept
 		}
 
+		// Copies a buffer back from the graphics card (the whole of it)
+		std::vector<std::uint8_t> ReadBack(ID3D11DeviceContext* c, ID3D11Buffer* a_buf)
+		{
+			std::vector<std::uint8_t> out;
+			D3D11_BUFFER_DESC         bd{};
+			a_buf->GetDesc(&bd);
+			D3D11_BUFFER_DESC sd{};
+			sd.ByteWidth = bd.ByteWidth;
+			sd.Usage = D3D11_USAGE_STAGING;
+			sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+			ID3D11Buffer* staging = nullptr;
+			if (SUCCEEDED(g_dev->CreateBuffer(&sd, nullptr, &staging)) && staging) {
+				c->CopyResource(staging, a_buf);
+				D3D11_MAPPED_SUBRESOURCE m{};
+				if (SUCCEEDED(c->Map(staging, 0, D3D11_MAP_READ, 0, &m))) {
+					out.assign(static_cast<const std::uint8_t*>(m.pData), static_cast<const std::uint8_t*>(m.pData) + bd.ByteWidth);
+					c->Unmap(staging, 0);
+				}
+				staging->Release();
+			}
+			return out;
+		}
+
+		// A mesh's positions and triangles, read back
+		void ReadGeometry(ID3D11DeviceContext* c, const GeometryJob& a_job)
+		{
+			Geometry   g;
+			const UINT stride = static_cast<UINT>(a_job.desc & 0xF) * 4;
+			const auto vb = ReadBack(c, a_job.vb);
+			const auto ib = ReadBack(c, a_job.ib);
+			if (stride > 0 && !vb.empty() && !ib.empty()) {
+				const bool full = FullPrecision(a_job.desc);
+				const UINT off = AttrOffset(a_job.desc, 0);
+				const UINT n = (std::min)(a_job.vertexCount, static_cast<std::uint32_t>(vb.size() / stride));
+				g.pos.reserve(n * 3);
+				for (UINT k = 0; k < n; ++k) {
+					const auto* v = vb.data() + static_cast<std::size_t>(k) * stride + off;
+					if (full) {
+						float xyz[3];
+						std::memcpy(xyz, v, sizeof(xyz));
+						g.pos.insert(g.pos.end(), xyz, xyz + 3);
+					} else {
+						std::uint16_t hv[3];
+						std::memcpy(hv, v, sizeof(hv));
+						for (int i = 0; i < 3; ++i) {
+							g.pos.push_back(Half(hv[i]));
+						}
+					}
+				}
+				const std::size_t ni = (std::min)(static_cast<std::size_t>(a_job.indexCount), ib.size() / 2);
+				g.idx.resize(ni);
+				std::memcpy(g.idx.data(), ib.data(), ni * 2);
+			}
+			a_job.vb->Release();
+			a_job.ib->Release();
+			std::lock_guard lk(g_measureMtx);
+			g_geoms[a_job.id] = std::move(g);
+		}
+
 		template <class T>
 		void Upload(ID3D11DeviceContext* a_ctx, ID3D11Buffer* a_buf, const T& a_data)
 		{
@@ -1461,6 +1537,53 @@ float4 PSComposite(FSOut i) : SV_Target
 			}
 		}
 		g_measured.clear();
+		g_geoms.clear();
+	}
+
+	void RequestGeometry(std::uint64_t a_id, ID3D11Buffer* a_vb, ID3D11Buffer* a_ib, std::uint64_t a_desc, std::uint32_t a_vertexCount, std::uint32_t a_indexCount)
+	{
+		if (!a_vb || !a_ib) {
+			return;
+		}
+		std::lock_guard lk(g_measureMtx);
+		if (g_geoms.contains(a_id)) {
+			return;
+		}
+		for (const auto& j : g_geomJobs) {
+			if (j.id == a_id) {
+				return;
+			}
+		}
+		a_vb->AddRef();
+		a_ib->AddRef();
+		g_geomJobs.push_back({ a_id, a_vb, a_ib, a_desc, a_vertexCount, a_indexCount });
+	}
+
+	bool GeometryResult(std::uint64_t a_id, std::vector<float>& a_positions, std::vector<std::uint16_t>& a_indices)
+	{
+		std::lock_guard lk(g_measureMtx);
+		const auto      it = g_geoms.find(a_id);
+		if (it == g_geoms.end()) {
+			return false;
+		}
+		a_positions = it->second.pos;
+		a_indices = it->second.idx;
+		return true;
+	}
+
+	ID3D11Buffer* MakeIndexBuffer(const std::vector<std::uint16_t>& a_indices)
+	{
+		if (!g_dev || a_indices.empty()) {
+			return nullptr;
+		}
+		D3D11_BUFFER_DESC bd{};
+		bd.ByteWidth = static_cast<UINT>(a_indices.size() * sizeof(std::uint16_t));
+		bd.Usage = D3D11_USAGE_IMMUTABLE;
+		bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+		D3D11_SUBRESOURCE_DATA init{};
+		init.pSysMem = a_indices.data();
+		ID3D11Buffer* out = nullptr;
+		return SUCCEEDED(g_dev->CreateBuffer(&bd, &init, &out)) ? out : nullptr;
 	}
 
 	bool MeasureResult(std::uint64_t a_id, float (&a_min)[3], float (&a_max)[3])
@@ -1505,6 +1628,16 @@ float4 PSComposite(FSOut i) : SV_Target
 			}
 			for (const auto& j : jobs) {
 				Measure(c, j);  // keeps the job's reference
+			}
+			std::vector<GeometryJob> geoms;
+			{
+				std::lock_guard ml(g_measureMtx);
+				const std::size_t n = (std::min<std::size_t>)(g_geomJobs.size(), 4);
+				geoms.assign(g_geomJobs.begin(), g_geomJobs.begin() + n);
+				g_geomJobs.erase(g_geomJobs.begin(), g_geomJobs.begin() + n);
+			}
+			for (const auto& j : geoms) {
+				ReadGeometry(c, j);
 			}
 		}
 		if (!g_frame.show) {

@@ -59,6 +59,11 @@ namespace Scene
 	// Only the mesh's parts whose names hold any of these (lower case): the game's mortar-and-pestle mesh, split in two
 	void  KeepShapes(Id a_id, std::vector<std::string> a_words);
 	std::vector<std::string> ShapeNames(Id a_id);  // its parts' names, lower case
+	// Draws only one part of a mesh split by its pieces: 1 the bowl, 2 the pestle (the game's mortar and pestle as one
+	// shape). Hidden until it's split; its bounds are the part's.
+	void  SetPart(Id a_id, int a_part);
+	bool  TexturePaths(Id a_id, std::string& a_diffuse, std::string& a_normal);  // its first shape's textures
+	int   PartState(Id a_id);  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
 	// A dish's food texture: the diffuse of its part that isn't the bowl or plate (with the form's swaps); null till loaded
 	::ID3D11ShaderResourceView* FoodTexture(Id a_id);
 	void  SwapTextures(Id a_id, const std::string& a_shape, int a_index, const std::string& a_diffuse, const std::string& a_normal);

@@ -134,11 +134,9 @@ namespace Kit
 				}
 				return In(x, "candle") && !Any(x, { "stick", "horn", "lots", "group", "cluster", "chandel" }) ? 3 : 0;
 			case Role::Flask:
-				// a round flask or beaker of the game's (not a wine bottle, not the flask of a mod's canteen)
-				if (Any(x, { "wine", "mead", "ale", "skooma", "canteen", "hip", "potion", "poison", "dwe", "broken" }) || f.type == 'F') {
-					return 0;
-				}
-				return In(x, "alchemyflask") ? 10 : In(x, "flask") || In(n, "flask") ? 7 : In(x, "beaker") ? 6 : 0;
+				// ours: the game has no round alchemist's flask (what it calls flasks are dark bottles), and the water
+				// and the alembic are made to fit ours. The INI can still name one.
+				return 0;
 			case Role::Slop:
 				if (Any(x, { "well", "water", "dwe", "milk" }) && !In(x, "bucket")) {
 					return 0;
@@ -257,23 +255,9 @@ namespace Kit
 			spdlog::info("Lab: {:<7} {} {}{}", key, m.vanilla ? "the game's" : "ours      ", m.path,
 				best && m.vanilla && m.path == best->shown ? fmt::format(" ({}, \"{}\", from {})", TypeName(best->type), best->name, best->plugin) : "");
 		}
-		// the clutter: the first of each that the game has, in this order
+		// no clutter: only what's used (the INI can still set some)
 		g_decor.clear();
-		static constexpr const char* kWant[] = { "human skull", "candlestick", "jug", "basket", "tankard" };
-		for (const char* want : kWant) {
-			const Form* pick = nullptr;
-			for (const auto& f : forms) {
-				if ((f.type == 'M' || f.type == 'L') && (f.name == want || (f.name.find(want) == 0 && f.name.size() < std::strlen(want) + 8))) {
-					pick = &f;
-					break;
-				}
-			}
-			if (pick && std::find(g_decor.begin(), g_decor.end(), pick->shown) == g_decor.end()) {
-				g_decor.push_back(pick->shown);
-				spdlog::info("Lab: clutter {} (\"{}\")", pick->shown, pick->name);
-			}
-		}
-		for (int k = 1; k <= 6; ++k) {  // or the INI's own list
+		for (int k = 1; k <= 6; ++k) {
 			const auto v = Ini(fmt::format("Clutter{}", k).c_str());
 			if (k == 1 && !v.empty()) {
 				g_decor.clear();

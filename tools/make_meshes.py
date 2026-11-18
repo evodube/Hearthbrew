@@ -501,8 +501,42 @@ def lab():
     nif("Pestle", [("Pestle", pestle, "stone", STONE_S)])
 
     # a heap of powder (the DLL scales it, and dresses it in its ingredient's own skin)
+    # a mound of powder: a heap with a peak and a rough, granular face, unit radius and height (the DLL scales it and
+    # dresses it in its ingredient's own skin)
     heap = Mesh()
-    heap.ellipsoid((0, 0, 0), 1.0, 1.0, 1.0, 24, 12, noise=0.12, seed=21, flatten_bottom=0.0)
+    g = np.random.default_rng(21)
+    rings, segs = 14, 40
+    bump = g.random((rings + 1, segs)) * 0.12
+
+    def h_at(r, j, i):
+        return (1.0 - r) ** 1.35 * (1.0 + (bump[i][j % segs] - 0.06) * (0.4 + r)) if r < 1.0 else 0.0
+
+    pts = []
+    for i in range(rings + 1):
+        r = i / rings
+        row = []
+        for j in range(segs + 1):
+            a = 2 * math.pi * j / segs
+            rr = r * (1.0 + (bump[i][j % segs] - 0.06) * 0.6 * r)
+            row.append((rr * math.cos(a), rr * math.sin(a), h_at(r, j, i)))
+        pts.append(row)
+    idx = []
+    for i in range(rings + 1):
+        for j in range(segs + 1):
+            p = pts[i][j]
+            pr = pts[min(i + 1, rings)][j]
+            pl = pts[max(i - 1, 0)][j]
+            pa = pts[i][(j + 1) % segs]
+            pb = pts[i][(j - 1) % segs]
+            n = cross(sub(pr, pl), sub(pa, pb)) if i > 0 else (0, 0, 1)
+            if dot(n, (0, 0, 1)) < 0:
+                n = mul(n, -1)
+            heap.v(p, (0.5 + p[0] * 0.5, 0.5 - p[1] * 0.5), n, (1, 0, 0))
+    W = segs + 1
+    for i in range(rings):
+        for j in range(segs):
+            a0, a1, b0, b1 = i * W + j, i * W + j + 1, (i + 1) * W + j, (i + 1) * W + j + 1
+            heap.I += [a0, b0, b1, a0, b1, a1]
     nif("Powder", [("Powder", heap, "powder", MATTE_S)])
 
     # a dish for a ground powder, and the slop dish under the spout

@@ -12,6 +12,7 @@ namespace Potions
 
 		// the potion the game just brewed, and the ingredients that left the player's pack for it
 		RE::AlchemyItem*                 g_waiting = nullptr;
+		bool                             g_fromPack = false;  // (the potion that reached the pack: the crafting event's can be the menu's "Unknown Potion")
 		std::vector<RE::IngredientItem*> g_used;
 
 		// the potions that are ours: their created form, their rank, and the game's name for them
@@ -52,14 +53,19 @@ namespace Potions
 
 		std::function<void()> g_onBrewed;
 
-		void Brewed(RE::AlchemyItem* a_potion)
+		void Brewed(RE::AlchemyItem* a_potion, bool a_inPack)
 		{
 			{
 				std::lock_guard lk(g_mtx);
-				if (g_waiting == a_potion) {
-					return;  // (the crafting event and the pack's both say so)
+				if (g_waiting == a_potion || (g_waiting && g_fromPack && !a_inPack)) {
+					return;  // (the crafting event and the pack's both say so; the pack's is the one)
 				}
+				const bool was = g_waiting != nullptr;
 				g_waiting = a_potion;
+				g_fromPack = a_inPack;
+				if (was) {
+					return;  // (already on its way)
+				}
 			}
 			spdlog::info("Brewed {} ({:08X})", a_potion->GetName() ? a_potion->GetName() : "?", a_potion->GetFormID());
 			// a frame later: every ingredient's taken from the pack by then
@@ -77,7 +83,7 @@ namespace Potions
 			{
 				auto* potion = a_e && a_e->item ? a_e->item->As<RE::AlchemyItem>() : nullptr;
 				if (potion && !potion->IsFood() && Config::Get().enabled && AtAlchemyLab()) {
-					Brewed(potion);
+					Brewed(potion, false);
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -106,7 +112,7 @@ namespace Potions
 				} else if (a_e->newContainer == kPlayer && a_e->oldContainer == 0) {
 					// a potion that appears in the pack at the lab: brewed (in case the crafting event didn't come)
 					if (auto* potion = form->As<RE::AlchemyItem>(); potion && potion->IsDynamicForm() && !potion->IsFood() && !g_ours.count(potion->GetFormID())) {
-						Brewed(potion);
+						Brewed(potion, true);
 					}
 				}
 				return RE::BSEventNotifyControl::kContinue;
@@ -294,8 +300,9 @@ namespace Potions
 			a_out.ings.push_back(std::move(i));
 		}
 		g_waiting = nullptr;
+		g_fromPack = false;
 		g_used.clear();
-		spdlog::info("Brewing {} from {} ingredients", a_out.name, a_out.ings.size());
+		spdlog::info("Brewing {} ({:08X}) from {} ingredients", a_out.name, a_out.potion->GetFormID(), a_out.ings.size());
 		return true;
 	}
 

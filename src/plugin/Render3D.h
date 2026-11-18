@@ -115,6 +115,13 @@ namespace Render3D
 	bool MeasureResult(std::uint64_t a_id, float (&a_min)[3], float (&a_max)[3]);  // true once it's in
 	void ForgetMeasures();  // the lab's meshes are let go: their buffers too
 
+	// A mesh's positions and triangles, read back from the graphics card once (as RequestMeasure): for splitting a
+	// mesh into its parts (the game's mortar and pestle are one). Positions are xyz in the shape's own space.
+	void RequestGeometry(std::uint64_t a_id, ID3D11Buffer* a_vb, ID3D11Buffer* a_ib, std::uint64_t a_desc, std::uint32_t a_vertexCount, std::uint32_t a_indexCount);
+	bool GeometryResult(std::uint64_t a_id, std::vector<float>& a_positions, std::vector<std::uint16_t>& a_indices);
+	// An index buffer of our own (16-bit), for drawing part of a mesh; null if the graphics card isn't ready yet
+	ID3D11Buffer* MakeIndexBuffer(const std::vector<std::uint16_t>& a_indices);
+
 	// Render thread (Present), before the interface draws.
 	void Draw(IDXGISwapChain* a_swapChain, ID3D11Device* a_device, ID3D11DeviceContext* a_ctx);
 }

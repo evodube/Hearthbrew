@@ -50,12 +50,14 @@ other; the SKSE co-save only remembers which ones are ranked, to keep their name
 
 ## The lab's things
 
-The lab uses the game's own meshes wherever your load order has them: the table, the mortar and pestle (the game's is
-one mesh, split by its parts), wooden bowls for the dishes, an oil lamp (or a candle) for the burner, a flask if there
-is one, a bucket for the slop, and clutter at the back (a skull, a candlestick, a jug, a basket). The ingredients are
-drawn from their own meshes, and the vial is the potion's own bottle. They're found when the game starts, by item name
+The lab uses the game's own meshes wherever your load order has them: the table, the mortar and pestle, wooden bowls
+for the dishes, an oil lamp (or a candle) for the burner and a bucket for the slop; nothing else is set about. The
+game's mortar and pestle are one mesh: Hearthbrew splits it into its pieces (the bowl, the long thin pestle) so the
+pestle can grind, and checks the bowl for a hole where the pestle lay; if there is one, Hearthbrew's own bowl wears the
+game's mortar's textures instead. The ingredients are drawn from their own meshes (a stand-in if one doesn't show),
+and the vial is the potion's own bottle. They're found when the game starts, by item name
 and mesh file name, and fitted into the space the lab gives each one. Anything not found uses Hearthbrew's own mesh
-(the burner's knob, the stand, the alembic and the flask, if your game has none). `Hearthbrew.log` lists what was
+(the burner's knob, the stand, the round glass flask and the alembic). `Hearthbrew.log` lists what was
 picked and what else could have been; `[Meshes]` in the INI sets any of them by hand.
 
 ## How it's built
