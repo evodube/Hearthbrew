@@ -16,19 +16,20 @@
 //   5. Turn the flame up to distil: the first drops off the alembic are cloudy (the heads), then it runs clear
 //      (the heart), then cloudy again (the tails). Slide the vial under for the heart only.
 //
-// Nothing here can make a potion worse than the game's own. A brew earns a rank, which goes in front of the game's
-// name for the potion (Master Poison of Paralysis), and each rank above Failed adds a step of bonus on top of the
-// game's potion, up to kMaxBonus for Master. A Failed brew is as strong as the game's own.
+// A brew earns a rank, which goes in front of the game's name for the potion (Master Poison of Paralysis). Each rank
+// above Failed adds a step of bonus on top of the game's potion, up to kMaxBonus for Master; a Failed brew comes out
+// kFailedPenalty weaker than the game's own.
 
 #include "Math.h"
 
 namespace hb
 {
-	constexpr double kMaxBonus = 0.20;  // Master: 20% stronger, longer and dearer than the game's
+	constexpr double kMaxBonus = 0.20;       // Master: 20% stronger, longer and dearer than the game's
+	constexpr double kFailedPenalty = 0.05;  // Failed: 5% weaker, shorter and cheaper
 
 	enum class Rank
 	{
-		Failed = 0,      // the game's own strength
+		Failed = 0,      // kFailedPenalty weaker than the game's
 		Apprentice = 1,  // a quarter of the bonus
 		Adept = 2,       // half
 		Expert = 3,      // three quarters
@@ -36,7 +37,8 @@ namespace hb
 	};
 
 	const char* RankName(Rank a_rank);
-	double      RankBonus(Rank a_rank, double a_maxBonus = kMaxBonus);
+	// What the rank adds to the game's potion: 0.1 is 10% stronger, -0.05 is 5% weaker
+	double      RankBonus(Rank a_rank, double a_maxBonus = kMaxBonus, double a_failedPenalty = kFailedPenalty);
 
 	// ------------------------------------------------------------------ the scoring
 	struct Line
@@ -50,7 +52,7 @@ namespace hb
 	{
 		Rank   rank = Rank::Failed;
 		double quality = 0.0;  // 0..1, the weighted lines
-		double bonus = 0.0;    // on top of the game's potion, the rank's step (0.1: 10% stronger)
+		double bonus = 0.0;    // on the game's potion, the rank's step (0.1: 10% stronger, -0.05: 5% weaker)
 		Line   lines[8]{};
 		int    count = 0;
 	};
@@ -151,7 +153,7 @@ namespace hb
 		// Drops since the last call (for sounds and the splashes): how many fell, and how many of them into the vial
 		int    TakeDrops(int& a_intoVial);
 
-		Result Score(double a_maxBonus = kMaxBonus) const;
+		Result Score(double a_maxBonus = kMaxBonus, double a_failedPenalty = kFailedPenalty) const;
 
 	private:
 		Reagent _r[kMax]{};
@@ -169,5 +171,5 @@ namespace hb
 	// Puts the weighted lines together into a quality, a rank and its bonus. How far the quality goes from 0.3 (nothing
 	// earned) to 0.95 (flawless) decides the rank. a_key is the line that says whether there's a potion worth the name
 	// at all: the rank can't go past that line's own score.
-	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus);
+	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus, double a_failedPenalty);
 }

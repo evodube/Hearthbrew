@@ -1,4 +1,4 @@
-// Hearthbrew's lab, played by script: a careful alchemist is a Master, a careless one Failed (the game's own strength).
+// Hearthbrew's lab, played by script: a careful alchemist is a Master, a careless one Failed (5% weaker than the game's).
 #include "../src/sim/Lab.h"
 
 #include <cmath>
@@ -19,7 +19,7 @@ static int g_fail = 0;
 
 static void Print(const char* a_name, const Result& r)
 {
-	std::printf("%-18s %-10s +%2.0f%%  q %.2f", a_name, RankName(r.rank), r.bonus * 100.0, r.quality);
+	std::printf("%-18s %-10s %+3.0f%%  q %.2f", a_name, RankName(r.rank), r.bonus * 100.0, r.quality);
 	for (int i = 0; i < r.count; ++i) {
 		std::printf(" | %s: %s (%.2f)", r.lines[i].label, r.lines[i].verdict, r.lines[i].score);
 	}
@@ -171,7 +171,7 @@ static void TestCareless()
 	k.Run(120.0);
 	const Result r = k.f.Score();
 	Print("careless", r);
-	CHECK(r.rank == Rank::Failed && r.bonus == 0.0, "careless brew is %s +%.0f%%: the game's own, no less", RankName(r.rank), r.bonus * 100);
+	CHECK(r.rank == Rank::Failed && std::abs(r.bonus + 0.05) < 1e-9, "careless brew is %s %+.0f%%: 5%% weaker than the game's", RankName(r.rank), r.bonus * 100);
 }
 
 static void TestMiddling()
@@ -234,13 +234,13 @@ static void TestScorch()
 
 static void TestRanks()
 {
-	CHECK(RankBonus(Rank::Failed) == 0.0 && std::abs(RankBonus(Rank::Adept) - 0.10) < 1e-9 && RankBonus(Rank::Master) == kMaxBonus, "the steps");
+	CHECK(std::abs(RankBonus(Rank::Failed) + 0.05) < 1e-9 && RankBonus(Rank::Failed, kMaxBonus, 0.0) == 0.0 && std::abs(RankBonus(Rank::Adept) - 0.10) < 1e-9 && RankBonus(Rank::Master) == kMaxBonus, "the steps");
 	for (int k = 0; k <= 100; ++k) {  // the rank never goes down as the work gets better
 		Line   a{ "a", "", k / 100.0 }, b{ "b", "", k / 100.0 };
 		Line   lo[2] = { a, b };
 		double w[2] = { 1, 1 };
 		static Rank last = Rank::Failed;
-		const Rank r = Grade(lo, w, 2, 1, kMaxBonus).rank;
+		const Rank r = Grade(lo, w, 2, 1, kMaxBonus, kFailedPenalty).rank;
 		CHECK(r >= last, "rank fell at %.2f", k / 100.0);
 		last = r;
 	}

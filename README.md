@@ -7,8 +7,8 @@ Use an alchemy lab and pick your ingredients in the game's own menu as always. T
 
 - **Quick Brew** makes the game's own potion, as if Hearthbrew weren't installed.
 - **Brew by Hand** opens the lab drawn over the paused game, where you make it yourself. How well you brewed it goes
-  in front of its name, from *Failed Poison of Paralysis* to *Master Poison of Paralysis*, and each rank is stronger
-  than the game's own. A Failed brew is simply as strong as the game's: brewing by hand never makes anything worse.
+  in front of its name, from *Failed Poison of Paralysis* to *Master Poison of Paralysis*. Brew it well and it's
+  stronger than the game's own; botch it and a Failed potion comes out a little weaker.
 
 Every ingredient and effect in your game is used as it is (the game's own and any mod's). Hearthbrew only changes how
 strong the potion you make is, never which effects it has.
@@ -32,7 +32,7 @@ A potion brewed by hand is named for how well it was made; one from Quick Brew k
 
 | Rank | Example | Strength, duration and price |
 | --- | --- | --- |
-| Failed | Failed Poison of Paralysis | the game's own |
+| Failed | Failed Poison of Paralysis | -5% |
 | Apprentice | Apprentice Poison of Paralysis | +5% |
 | Adept | Adept Poison of Paralysis | +10% |
 | Expert | Expert Poison of Paralysis | +15% |
@@ -41,7 +41,8 @@ A potion brewed by hand is named for how well it was made; one from Quick Brew k
 Each step counts (the grind, the measure, the order, the heat, the steep), and the cut most of all: a potion can rank
 no higher than the clearness of what's in the vial allows. When you stopper the vial, the recipe card shows how each
 step went and the rank it earned. The bonus sits on top of everything the game already does (your Alchemy skill,
-perks, Fortify Alchemy). `MaxBonus` in the INI sets what a Master earns (the other ranks are steps up to it), and
+perks, Fortify Alchemy). `MaxBonus` in the INI sets what a Master earns (the other ranks are steps up to it), `FailedPenalty` what a Failed
+brew loses, and
 `[Names]` the words for each rank.
 
 ## How it's built

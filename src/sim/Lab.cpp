@@ -26,7 +26,13 @@ namespace hb
 		}
 	}
 
-	double RankBonus(Rank a_rank, double a_maxBonus) { return m::Max(0.0, a_maxBonus) * static_cast<int>(a_rank) / 4.0; }
+	double RankBonus(Rank a_rank, double a_maxBonus, double a_failedPenalty)
+	{
+		if (a_rank == Rank::Failed) {
+			return -m::Clamp(a_failedPenalty, 0.0, 0.9);
+		}
+		return m::Max(0.0, a_maxBonus) * static_cast<int>(a_rank) / 4.0;
+	}
 
 	// ------------------------------------------------------------------ the scoring
 	void HeatLog::Add(double a_temp, double a_dt)
@@ -55,7 +61,7 @@ namespace hb
 		return hot > cold ? "Boiled hard" : "Barely warm";
 	}
 
-	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus)
+	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus, double a_failedPenalty)
 	{
 		Result r;
 		double sum = 0.0, wsum = 0.0;
@@ -83,7 +89,7 @@ namespace hb
 		} else {
 			r.rank = Rank::Failed;
 		}
-		r.bonus = RankBonus(r.rank, a_maxBonus);
+		r.bonus = RankBonus(r.rank, a_maxBonus, a_failedPenalty);
 		return r;
 	}
 
@@ -263,7 +269,7 @@ namespace hb
 		return n;
 	}
 
-	Result Flask::Score(double a_maxBonus) const
+	Result Flask::Score(double a_maxBonus, double a_failedPenalty) const
 	{
 		Line   lines[6];
 		double w[6] = { 1.0, 0.6, 0.8, 1.0, 0.8, 1.4 };
@@ -361,6 +367,6 @@ namespace hb
 		}
 		lines[5] = { "The cut", cutWhy, cut };
 
-		return Grade(lines, w, 6, 5, a_maxBonus);
+		return Grade(lines, w, 6, 5, a_maxBonus, a_failedPenalty);
 	}
 }
