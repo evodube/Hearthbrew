@@ -115,6 +115,8 @@ namespace Brew
 			double              waited = 0.0;  // how long its own mesh has taken to show
 			Potions::Prep       prep = Potions::Prep::Grind;
 			float               colour[3]{ 0.8f, 0.6f, 0.25f };
+			bool                powderKnown = false;
+			float               powder[3]{ 0.86f, 0.82f, 0.72f };
 			bool Grinds() const { return prep == Potions::Prep::Grind; }
 			bool Liquid() const { return prep == Potions::Prep::Liquid; }
 			enum class At
@@ -642,6 +644,8 @@ namespace Brew
 				i.form = in.form;
 				i.prep = in.prep;
 				std::memcpy(i.colour, in.colour, sizeof(i.colour));
+				i.powderKnown = in.powderKnown;
+				std::memcpy(i.powder, in.powder, sizeof(i.powder));
 				g_ings.push_back(std::move(i));
 				hard.push_back(in.hardness);
 			}
@@ -877,7 +881,7 @@ namespace Brew
 						in.dish = d;
 						in.left = kDishFull;
 						const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
-						const float dust[4] = { 0.72f, 0.66f, 0.56f, 1.0f };
+						const float dust[4] = { in.powder[0], in.powder[1], in.powder[2], 1.0f };
 						Spray(DishAt(d) + Vec3{ 0, 0, 2.5 }, in.Liquid() ? 10 : 24, in.Liquid() ? col : dust, 0.8, -1.0, in.Liquid() ? 0.12f : 0.08f, 0.9);
 						Audio::Take(in.Liquid() ? "plop_" : "pour_", 0.7f);
 						if (in.Liquid()) {
@@ -909,7 +913,7 @@ namespace Brew
 					in.at = Ing::At::Dish;
 					in.dish = g_overDish;
 					in.left = kDishFull;
-					const float col[4] = { 0.72f, 0.66f, 0.56f, 1.0f };
+					const float col[4] = { in.powder[0], in.powder[1], in.powder[2], 1.0f };
 					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 24, col, 1.0, -1.0, 0.08f, 0.9);
 					Audio::Take("pour_", 0.7f);
 					g_inMortar = -1;
@@ -985,7 +989,8 @@ namespace Brew
 							g_travel = 0.0;
 							Audio::Take("grind_", static_cast<float>(0.45 + 0.4 * Clamp(moved / (dt * 20.0 + 1e-6), 0.0, 1.0)));
 							if (r2.ground > 0.2) {
-								const float col[4] = { 0.7f, 0.64f, 0.54f, 0.9f };
+								const auto& pw = g_ings[g_inMortar].powder;
+								const float col[4] = { pw[0], pw[1], pw[2], 0.9f };
 								Spray(g_pestleTip + Vec3{ 0, 0, 0.3 }, 2, col, 0.6, 1.0, 0.05f, FloorZ());
 							}
 						}
@@ -1056,7 +1061,8 @@ namespace Brew
 					if (g_flask->Pour(i, amt)) {
 						g_ings[i].left -= amt;
 						const auto& in = g_ings[i];
-						const float col[4] = { in.Liquid() ? in.colour[0] : 0.74f, in.Liquid() ? in.colour[1] : 0.68f, in.Liquid() ? in.colour[2] : 0.58f, 1.0f };
+						const float* c3 = in.Liquid() ? in.colour : in.powder;
+						const float  col[4] = { c3[0], c3[1], c3[2], 1.0f };
 						Spray(g_carry + Vec3{ (MouthAt().x - g_carry.x) * 0.3, (MouthAt().y - g_carry.y) * 0.3, -0.6 }, 3, col, 0.4, -2.0, in.Liquid() ? 0.1f : 0.06f, MouthAt().z - 1.0);
 						if (g_clock > g_pourSound) {
 							g_pourSound = g_clock + 0.32;
@@ -1151,12 +1157,18 @@ namespace Brew
 			Scene::Stretch(in.powder, 1.0f, 1.0f, a_paste ? 0.28f : 0.5f);
 			Scene::Hide(in.powder, false);
 			auto& lk = Scene::LookOf(in.powder);
-			if (auto* sk = in.whole >= 0 ? Scene::Skin(in.whole) : nullptr) {
-				lk.skin = sk;  // its colour, ground fine
-				lk.uv[0] = lk.uv[1] = 0.08f;
+			if (in.powderKnown) {
+				// the colour it grinds to (garlic ivory), on the powder's own grainy texture
+				lk.skin = nullptr;
+				lk.lift[0] = in.powder[0], lk.lift[1] = in.powder[1], lk.lift[2] = in.powder[2], lk.lift[3] = a_paste ? 0.75f : 0.88f;
+			} else {
+				if (auto* sk = in.whole >= 0 ? Scene::Skin(in.whole) : nullptr) {
+					lk.skin = sk;  // its own colour, ground fine
+					lk.uv[0] = lk.uv[1] = 0.08f;
+				}
+				// a powder is dry, pale and dusty, with no shine; a paste darker and damp
+				lk.lift[0] = 0.8f, lk.lift[1] = 0.76f, lk.lift[2] = 0.68f, lk.lift[3] = a_paste ? 0.12f : 0.5f;
 			}
-			// a powder is dry, pale and dusty, with no shine; a paste darker and damp
-			lk.lift[0] = 0.8f, lk.lift[1] = 0.76f, lk.lift[2] = 0.68f, lk.lift[3] = a_paste ? 0.12f : 0.5f;
 			lk.tint[0] = lk.tint[1] = lk.tint[2] = a_paste ? 0.7f : 1.0f;
 			lk.fx[1] = a_paste ? 0.0f : 0.8f;  // dusted
 			lk.fx[3] = a_paste ? 0.35f : 0.0f;

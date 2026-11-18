@@ -29,6 +29,8 @@ namespace Potions
 		double              hardness = 0.5;  // 0 a petal .. 1 a bone (how fine it grinds, how long it steeps)
 		Prep                prep = Prep::Grind;
 		float               colour[3]{ 0.8f, 0.6f, 0.25f };  // a liquid's colour in its dish
+		bool                powderKnown = false;              // its ground colour is known (else from its own skin)
+		float               powder[3]{ 0.86f, 0.82f, 0.72f };  // the colour it grinds to (garlic ivory, deathbell violet ...)
 	};
 
 	struct Brew
@@ -52,6 +54,7 @@ namespace Potions
 
 	double Hardness(const std::string& a_name);
 	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3]);
+	bool   PowderColour(const std::string& a_name, float (&a_out)[3]);  // what it grinds to, if it's known
 
 	// SKSE co-save: which created potions are ours, and their names
 	void Save(SKSE::SerializationInterface* a_intfc);

@@ -222,6 +222,92 @@ namespace Potions
 		return Prep::Grind;
 	}
 
+	bool PowderColour(const std::string& a_name, float (&a_out)[3])
+	{
+		const auto n = Lower(a_name);
+		struct Known
+		{
+			const char* word;
+			float       r, g, b;
+		};
+		// what each grinds to (the first match wins: the more particular first)
+		static constexpr Known kKnown[] = {
+			{ "garlic", 0.93f, 0.89f, 0.78f },              // ivory
+			{ "fire salts", 0.86f, 0.38f, 0.16f },
+			{ "frost salts", 0.78f, 0.88f, 0.95f },
+			{ "void salts", 0.3f, 0.2f, 0.36f },
+			{ "salt", 0.95f, 0.94f, 0.92f },
+			{ "bone meal", 0.9f, 0.87f, 0.8f },
+			{ "bone", 0.9f, 0.87f, 0.8f },
+			{ "vampire dust", 0.58f, 0.56f, 0.6f },
+			{ "glow dust", 0.62f, 0.78f, 0.9f },
+			{ "dust", 0.6f, 0.56f, 0.52f },
+			{ "deathbell", 0.38f, 0.28f, 0.44f },
+			{ "nightshade", 0.32f, 0.24f, 0.42f },
+			{ "lavender", 0.68f, 0.6f, 0.8f },
+			{ "blue mountain flower", 0.46f, 0.58f, 0.86f },
+			{ "red mountain flower", 0.76f, 0.3f, 0.3f },
+			{ "purple mountain flower", 0.6f, 0.44f, 0.72f },
+			{ "blue dartwing", 0.36f, 0.52f, 0.72f },
+			{ "orange dartwing", 0.86f, 0.52f, 0.24f },
+			{ "dragon's tongue", 0.9f, 0.46f, 0.18f },
+			{ "nirnroot", 0.66f, 0.76f, 0.58f },
+			{ "tundra cotton", 0.94f, 0.92f, 0.88f },
+			{ "wheat", 0.86f, 0.76f, 0.5f },
+			{ "snowberr", 0.92f, 0.86f, 0.88f },
+			{ "juniper", 0.42f, 0.4f, 0.56f },
+			{ "jazbay", 0.44f, 0.28f, 0.4f },
+			{ "elves ear", 0.82f, 0.74f, 0.52f },
+			{ "frost mirriam", 0.72f, 0.82f, 0.74f },
+			{ "thistle", 0.62f, 0.52f, 0.68f },
+			{ "lady's smock", 0.86f, 0.8f, 0.86f },
+			{ "mora tapinella", 0.72f, 0.62f, 0.44f },
+			{ "fly amanita", 0.86f, 0.58f, 0.44f },
+			{ "glowing mushroom", 0.6f, 0.76f, 0.82f },
+			{ "bleeding crown", 0.62f, 0.34f, 0.3f },
+			{ "blisterwort", 0.7f, 0.42f, 0.34f },
+			{ "white cap", 0.9f, 0.88f, 0.82f },
+			{ "imp stool", 0.62f, 0.52f, 0.4f },
+			{ "namira's rot", 0.6f, 0.58f, 0.4f },
+			{ "cap", 0.68f, 0.58f, 0.44f },
+			{ "mushroom", 0.68f, 0.58f, 0.44f },
+			{ "moss", 0.5f, 0.6f, 0.38f },
+			{ "lichen", 0.66f, 0.7f, 0.56f },
+			{ "root", 0.66f, 0.54f, 0.38f },
+			{ "bark", 0.52f, 0.4f, 0.3f },
+			{ "pearl", 0.94f, 0.92f, 0.9f },
+			{ "crystal", 0.84f, 0.86f, 0.9f },
+			{ "horn", 0.78f, 0.72f, 0.6f },
+			{ "claw", 0.72f, 0.66f, 0.56f },
+			{ "tooth", 0.9f, 0.87f, 0.8f },
+			{ "teeth", 0.9f, 0.87f, 0.8f },
+			{ "tusk", 0.9f, 0.87f, 0.8f },
+			{ "shell", 0.82f, 0.78f, 0.7f },
+			{ "scale", 0.6f, 0.64f, 0.62f },
+			{ "feather", 0.5f, 0.48f, 0.46f },
+			{ "wing", 0.56f, 0.52f, 0.44f },
+			{ "heart", 0.48f, 0.18f, 0.16f },
+			{ "flesh", 0.62f, 0.38f, 0.34f },
+			{ "hide", 0.54f, 0.44f, 0.34f },
+			{ "eye", 0.6f, 0.54f, 0.5f },
+			{ "tongue", 0.62f, 0.38f, 0.36f },
+			{ "honeycomb", 0.86f, 0.7f, 0.36f },
+			{ "berr", 0.6f, 0.3f, 0.36f },
+			{ "grape", 0.44f, 0.28f, 0.4f },
+			{ "leaf", 0.52f, 0.62f, 0.38f },
+			{ "leaves", 0.52f, 0.62f, 0.38f },
+			{ "petal", 0.78f, 0.62f, 0.66f },
+			{ "flower", 0.78f, 0.64f, 0.6f },
+		};
+		for (const auto& k : kKnown) {
+			if (n.find(k.word) != std::string::npos) {
+				a_out[0] = k.r, a_out[1] = k.g, a_out[2] = k.b;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	double Hardness(const std::string& a_name)
 	{
 		const auto n = Lower(a_name);
@@ -295,6 +381,7 @@ namespace Potions
 			auto* m = ing->As<RE::TESModel>();
 			i.model = m && m->GetModel() ? m->GetModel() : "";
 			i.prep = PrepOf(i.name, i.colour);
+			i.powderKnown = PowderColour(i.name, i.powder);
 			// (a liquid mixes in at once, a powder nearly so: they go in last)
 			i.hardness = i.prep == Prep::Liquid ? 0.05 : i.prep == Prep::Powder ? 0.12 : Hardness(i.name);
 			a_out.ings.push_back(std::move(i));
