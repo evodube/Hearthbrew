@@ -1135,7 +1135,7 @@ namespace Brew
 			}
 			Scene::SetHaze({ L::kBurnerX, L::kBurnerY, L::kFlameZ + 1.0 }, static_cast<float>(fl * 0.4));
 			// ---- the flask: glass; the water in it, coloured as the powders go in and steep
-			{
+			if (P.flask >= 0 && P.liquid >= 0) {
 				auto& gl = Scene::LookOf(P.flask);
 				gl.alpha = 0.3f;
 				gl.shadow = false;

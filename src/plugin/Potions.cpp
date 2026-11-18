@@ -223,7 +223,8 @@ namespace Potions
 			Ingredient i;
 			i.form = ing;
 			i.name = ing->GetName() ? ing->GetName() : "Ingredient";
-			i.model = ing->GetModel() ? ing->GetModel() : "";
+			auto* m = ing->As<RE::TESModel>();
+			i.model = m && m->GetModel() ? m->GetModel() : "";
 			i.hardness = Hardness(i.name);
 			a_out.ings.push_back(std::move(i));
 		}
@@ -268,19 +269,30 @@ namespace Potions
 		if (effects.empty()) {
 			return plain;
 		}
+		// The game's own potion and poison makers (BGSCreatedObjectManager::AddPotion / AddPoison). They hand back the
+		// potion in a smart pointer holding one reference of the created-object manager's; it's held here as a plain
+		// pointer and given back (DecrementRef) once the potion is in the pack, which holds its own.
+		struct Held
+		{
+			RE::AlchemyItem* p = nullptr;
+		};
+		using AddFn = RE::AlchemyItem* (*)(RE::BGSCreatedObjectManager*, Held&, RE::BSTArray<RE::Effect>&);
+		static REL::Relocation<AddFn> addPotion{ RELOCATION_ID(35265, 36167) };
+		static REL::Relocation<AddFn> addPoison{ RELOCATION_ID(35266, 36168) };
+		Held             held;
 		RE::AlchemyItem* made = nullptr;
 		if (plain->IsPoison()) {
-			RE::BSTSmartPointer<RE::AlchemyItem> out;
-			made = mgr->AddPoison(out, effects);
-			if (!made) {
-				made = out.get();
-			}
+			made = addPoison(mgr, held, effects);
 		} else {
-			RE::BSTSmartPointer<RE::AlchemyItem, RE::BGSCreatedObjectManager::BSTCreatedObjectSmartPointerPolicy> out;
-			mgr->AddPotion(out, effects);
-			made = out.get();
+			addPotion(mgr, held, effects);
+		}
+		if (held.p) {
+			made = held.p;
 		}
 		if (!made || made == plain) {
+			if (held.p) {
+				mgr->DecrementRef(held.p);
+			}
 			spdlog::warn("Couldn't make the hand-brewed {}: the game's own is kept", a_brew.name);
 			return plain;
 		}
@@ -292,6 +304,9 @@ namespace Potions
 		}
 		pc->RemoveItem(plain, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
 		pc->AddObjectToContainer(made, nullptr, 1, nullptr);
+		if (held.p) {
+			mgr->DecrementRef(held.p);
+		}
 		spdlog::info("Gave {} ({:08X}): {} {:+.0f}%, worth {}", a_name, made->GetFormID(), hb::RankName(a_rank), b * 100.0, made->GetGoldValue());
 		return made;
 	}
