@@ -1,0 +1,377 @@
+#include "Lab.h"
+
+namespace hb
+{
+	namespace
+	{
+		double Lag(double a_value, double a_target, double a_tau, double a_dt) { return a_value + (a_target - a_value) * a_dt / (a_tau + a_dt); }
+
+		constexpr double kWarm = 0.4;           // below this the water's too cold for a powder to take
+		constexpr double kDropsPerRun = 120.0;  // drops in the whole distillate
+	}
+
+	const char* TierName(Tier a_tier)
+	{
+		switch (a_tier) {
+		case Tier::Fine:
+			return "Fine";
+		case Tier::Potent:
+			return "Potent";
+		case Tier::Masterwork:
+			return "Masterwork";
+		default:
+			return "Plain";
+		}
+	}
+
+	double TierBonus(Tier a_tier)
+	{
+		switch (a_tier) {
+		case Tier::Fine:
+			return 1.1;
+		case Tier::Potent:
+			return 1.25;
+		case Tier::Masterwork:
+			return 1.5;
+		default:
+			return 1.0;
+		}
+	}
+
+	// ------------------------------------------------------------------ the scoring
+	void HeatLog::Add(double a_temp, double a_dt)
+	{
+		time += a_dt;
+		if (a_temp < lo) {
+			cold += a_dt;
+		} else if (a_temp > hi) {
+			hot += a_dt;
+		} else {
+			inZone += a_dt;
+		}
+	}
+
+	double HeatLog::Score() const { return time > 0.0 ? inZone / time : 0.0; }
+
+	const char* HeatLog::Verdict() const
+	{
+		const double s = Score();
+		if (s >= 0.85) {
+			return "A steady simmer";
+		}
+		if (s >= 0.6) {
+			return hot > cold ? "Ran a little hot" : "Dipped a little cool";
+		}
+		return hot > cold ? "Boiled hard" : "Barely warm";
+	}
+
+	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key)
+	{
+		Result r;
+		double sum = 0.0, wsum = 0.0;
+		for (int i = 0; i < a_count && r.count < 8; ++i) {
+			if (a_weights[i] < 0.0) {
+				continue;
+			}
+			r.lines[r.count++] = a_lines[i];
+			sum += a_lines[i].score * a_weights[i];
+			wsum += a_weights[i];
+		}
+		r.quality = wsum > 0.0 ? sum / wsum : 0.0;
+		if (r.quality >= 0.85) {
+			r.tier = Tier::Masterwork;
+		} else if (r.quality >= 0.65) {
+			r.tier = Tier::Potent;
+		} else if (r.quality >= 0.45) {
+			r.tier = Tier::Fine;
+		} else {
+			r.tier = Tier::Plain;
+		}
+		if (a_key >= 0 && a_key < a_count) {
+			const double k = a_lines[a_key].score;
+			if (k < 0.4) {
+				r.tier = Tier::Plain;
+			} else if (k < 0.85 && r.tier > Tier::Potent) {
+				r.tier = Tier::Potent;
+			}
+		}
+		return r;
+	}
+
+	// ------------------------------------------------------------------ an ingredient
+	void Reagent::Grind(double a_travel, double a_pressure)
+	{
+		// harder things grind slower; a light touch barely does anything
+		const double p = m::Clamp(a_pressure, 0.0, 1.0);
+		ground = m::Min(1.0, ground + m::Abs(a_travel) * p * 0.012 / (0.6 + hardness));
+	}
+
+	double Reagent::GrindScore() const
+	{
+		const double d = ground - Target();
+		const double off = m::Abs(d) - 0.06;  // near enough is right
+		if (off <= 0.0) {
+			return 1.0;
+		}
+		return m::Max(0.0, 1.0 - off * (d > 0.0 ? 4.0 : 2.5));  // paste is worse than coarse
+	}
+
+	const char* Reagent::GrindVerdict() const
+	{
+		const double d = ground - Target();
+		if (ground < 0.05) {
+			return "Went in whole";
+		}
+		if (d < -0.18) {
+			return "Coarse and lumpy";
+		}
+		if (d < -0.06) {
+			return "A little coarse";
+		}
+		if (d <= 0.06) {
+			return "Ground just right";
+		}
+		return Paste() ? "Ground to paste" : "A little fine";
+	}
+
+	double Reagent::DoseScore() const
+	{
+		if (dosed < 0.85) {
+			return dosed / 0.85;
+		}
+		if (dosed > 1.15) {
+			return m::Max(0.0, 1.0 - (dosed - 1.15) * 1.5);
+		}
+		return 1.0;
+	}
+
+	// ------------------------------------------------------------------ the burner
+	void Burner::Step(double a_dt) { _flame = Lag(_flame, _wick, 1.2, a_dt); }
+
+	// ------------------------------------------------------------------ the flask
+	Flask::Flask(const double* a_hardness, int a_count)
+	{
+		_n = a_count < 0 ? 0 : (a_count > kMax ? kMax : a_count);
+		for (int i = 0; i < _n; ++i) {
+			_r[i].hardness = m::Clamp(a_hardness[i], 0.0, 1.0);
+		}
+	}
+
+	bool Flask::Pour(int a_i, double a_amount)
+	{
+		if (_distilling || a_i < 0 || a_i >= _n || a_amount <= 0.0) {
+			return false;
+		}
+		Reagent& r = _r[a_i];
+		if (r.order < 0) {
+			r.order = _added++;
+			r.cold = _temp < kWarm;
+			for (int j = 0; j < _n && r.order > 0; ++j) {
+				if (j != a_i && _r[j].order == r.order - 1 && _r[j].dissolved < 0.85) {
+					r.early = true;
+				}
+			}
+		}
+		r.dosed += a_amount;
+		return true;
+	}
+
+	bool Flask::AllIn() const
+	{
+		for (int i = 0; i < _n; ++i) {
+			if (_r[i].order < 0) {
+				return false;
+			}
+		}
+		return _n > 0;
+	}
+
+	double Flask::Cloudiness() const
+	{
+		const double run = _run;
+		double c;
+		if (run < kHeads) {
+			const double t = 1.0 - run / kHeads;
+			c = t * t * 0.6 + t * 0.4;  // clears quickest at the end of the heads
+		} else if (run < kTails) {
+			c = 0.0;
+		} else {
+			const double t = (run - kTails) / (1.0 - kTails);
+			c = m::Min(1.0, t * 1.6);
+		}
+		if (_temp > kScorch) {
+			c = m::Max(c, 0.45);  // boiled too hard, everything comes over at once
+		}
+		return c;
+	}
+
+	void Flask::Step(double a_dt, double a_flame)
+	{
+		_temp = Lag(_temp, 0.1 + a_flame * 1.0, 5.0, a_dt);
+		if (_temp > kScorch) {
+			_scorch += a_dt;
+		}
+
+		// the powders go into the water
+		for (int i = 0; i < _n; ++i) {
+			Reagent& r = _r[i];
+			if (r.order >= 0 && _temp >= kWarm) {
+				r.dissolved = m::Min(1.0, r.dissolved + a_dt / (2.0 + 3.0 * r.hardness));
+			}
+		}
+
+		if (!_distilling) {
+			if (_added > 0) {
+				_heat.Add(_temp, a_dt);
+			}
+			if (AllIn() && _temp >= kSimmerLo && _temp <= kDistil) {
+				_steep = m::Min(1.0, _steep + a_dt / 14.0);
+			}
+			if (AllIn() && _temp > kDistil) {
+				_distilling = true;  // the vapour's reached the alembic: sealed now
+			}
+			_dripRate = 0.0;
+			return;
+		}
+
+		// distilling
+		_dripRate = _temp > kDistil ? 0.012 + (_temp - kDistil) / (1.0 - kDistil) * 0.06 : 0.0;
+		if (_dripRate <= 0.0 || _run >= 1.0) {
+			return;
+		}
+		const double a = _run;
+		const double b = m::Min(1.0, _run + _dripRate * a_dt);
+		_run = b;
+
+		const double drop = (b - a) * kDropsPerRun;
+		_drip += drop;
+		while (_drip >= 1.0) {
+			_drip -= 1.0;
+			++_drops;
+			if (_vial) {
+				++_dropsVial;
+			}
+		}
+		if (!_vial) {
+			return;
+		}
+		auto Part = [&](double a_lo, double a_hi) { return m::Max(0.0, m::Min(b, a_hi) - m::Max(a, a_lo)); };
+		const double heads = Part(0.0, kHeads), heart = Part(kHeads, kTails), tails = Part(kTails, 1.0);
+		_vHeads += heads;
+		_vTails += tails;
+		if (_temp > kScorch) {
+			_vSmeared += heart;  // the heart, but come over muddied
+		} else {
+			_vHeart += heart;
+		}
+	}
+
+	int Flask::TakeDrops(int& a_intoVial)
+	{
+		const int n = _drops;
+		a_intoVial = _dropsVial;
+		_drops = _dropsVial = 0;
+		return n;
+	}
+
+	Result Flask::Score() const
+	{
+		Line   lines[6];
+		double w[6] = { 1.0, 0.6, 0.8, 1.0, 0.8, 1.4 };
+
+		// the grind
+		double grind = 0.0, dose = 0.0, worst = 2.0;
+		int    worstAt = 0;
+		for (int i = 0; i < _n; ++i) {
+			const double g = _r[i].GrindScore();
+			grind += g;
+			dose += _r[i].DoseScore();
+			if (g < worst) {
+				worst = g;
+				worstAt = i;
+			}
+		}
+		grind = _n ? grind / _n : 0.0;
+		dose = _n ? dose / _n : 0.0;
+		lines[0] = { "The grind", _n ? (grind >= 0.9 ? "Each one ground just right" : _r[worstAt].GrindVerdict()) : "Nothing ground", grind };
+
+		bool over = false, under = false;
+		for (int i = 0; i < _n; ++i) {
+			over |= _r[i].dosed > 1.15;
+			under |= _r[i].dosed < 0.85;
+		}
+		lines[1] = { "The measure", dose >= 0.95 ? "Measured to the grain" : (over && !under ? "A heavy hand" : (under && !over ? "Too little of some" : "Uneven measures")), dose };
+
+		// the order: hardest first, and each once the last has gone in
+		int pairs = 0, right = 0, timely = 0, added = 0;
+		for (int k = 0; k < _added; ++k) {
+			const Reagent* cur = nullptr;
+			const Reagent* prev = nullptr;
+			for (int i = 0; i < _n; ++i) {
+				if (_r[i].order == k) {
+					cur = &_r[i];
+				} else if (_r[i].order == k - 1) {
+					prev = &_r[i];
+				}
+			}
+			if (!cur) {
+				continue;
+			}
+			++added;
+			if (!cur->early && !cur->cold) {
+				++timely;
+			}
+			if (prev) {
+				++pairs;
+				if (prev->hardness >= cur->hardness - 0.05) {
+					++right;
+				}
+			}
+		}
+		const double orderScore = pairs ? static_cast<double>(right) / pairs : 1.0;
+		const double timing = added ? static_cast<double>(timely) / added : 0.0;
+		const double order = added ? orderScore * 0.5 + timing * 0.5 : 0.0;
+		const char*  orderWhy = "Each in its turn";
+		if (orderScore < 0.99) {
+			orderWhy = "Soft before hard";
+		} else if (timing < 0.99) {
+			bool cold = false;
+			for (int i = 0; i < _n; ++i) {
+				cold |= _r[i].cold;
+			}
+			orderWhy = cold ? "Into cold water" : "Rushed in together";
+		}
+		lines[2] = { "The order", orderWhy, order };
+
+		// the heat while it steeped, less any time it boiled too hard
+		double heat = m::Max(0.0, _heat.Score() - _scorch * 0.04);
+		lines[3] = { "The heat", _scorch > 1.0 ? "Boiled too hard" : _heat.Verdict(), heat };
+
+		lines[4] = { "The steep", _steep >= 0.95 ? "Steeped through" : (_steep >= 0.6 ? "Not quite steeped" : "Hardly steeped"), _steep };
+
+		// the cut
+		const double total = _vHeads + _vHeart + _vTails + _vSmeared;
+		double       cut = 0.0;
+		const char*  cutWhy = "Nothing in the vial";
+		if (total > 0.0) {
+			// a muddied heart is still mostly the heart, a little cloudy
+			const double heartFrac = (_vHeart + _vSmeared * 0.75) / (kTails - kHeads);
+			const double dirty = (_vHeads + _vTails + _vSmeared * 0.15) / total;
+			cut = m::Clamp(heartFrac * (1.0 - dirty * 2.5), 0.0, 1.0);
+			if (_vSmeared > 0.1) {
+				cutWhy = "Came over muddied";
+			} else if (_vHeads > 0.03 && _vHeads >= _vTails) {
+				cutWhy = "Caught the cloudy heads";
+			} else if (_vTails > 0.03) {
+				cutWhy = "Ran into the tails";
+			} else if (heartFrac < 0.85) {
+				cutWhy = "Missed some of the heart";
+			} else {
+				cutWhy = "Clear as springwater";
+			}
+		}
+		lines[5] = { "The cut", cutWhy, cut };
+
+		return Grade(lines, w, 6, 5);
+	}
+}
