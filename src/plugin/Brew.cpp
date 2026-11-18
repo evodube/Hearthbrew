@@ -111,6 +111,11 @@ namespace Brew
 			RE::IngredientItem* form = nullptr;
 			Scene::Id           whole = -1;   // its own mesh
 			Scene::Id           powder = -1;  // its powder (in the mortar, then in its dish)
+			Scene::Id           pool = -1;    // a liquid's pool, in its dish
+			Potions::Prep       prep = Potions::Prep::Grind;
+			float               colour[3]{ 0.8f, 0.6f, 0.25f };
+			bool Grinds() const { return prep == Potions::Prep::Grind; }
+			bool Liquid() const { return prep == Potions::Prep::Liquid; }
 			enum class At
 			{
 				Rack,
@@ -530,6 +535,10 @@ namespace Brew
 				Swaps(in.whole, in.form);
 				in.powder = Ours("Powder");
 				Scene::Hide(in.powder, true);
+				if (in.Liquid()) {
+					in.pool = Ours("Liquid");
+					Scene::Hide(in.pool, true);
+				}
 			}
 		}
 
@@ -583,10 +592,16 @@ namespace Brew
 				i.name = in.name;
 				i.model = in.model;
 				i.form = in.form;
+				i.prep = in.prep;
+				std::memcpy(i.colour, in.colour, sizeof(i.colour));
 				g_ings.push_back(std::move(i));
 				hard.push_back(in.hardness);
 			}
-			g_flask = std::make_unique<hb::Flask>(hard.data(), static_cast<int>(hard.size()));
+			bool grind[hb::Flask::kMax]{};
+			for (int k = 0; k < static_cast<int>(g_ings.size()) && k < hb::Flask::kMax; ++k) {
+				grind[k] = g_ings[k].Grinds();
+			}
+			g_flask = std::make_unique<hb::Flask>(hard.data(), static_cast<int>(hard.size()), grind);
 			g_burner = hb::Burner{};
 			ShowCrafting(false);
 			Scene::Open();
@@ -750,7 +765,7 @@ namespace Brew
 			// an ingredient on the rack
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				if (g_ings[i].at == Ing::At::Rack && NearScreen(RackAt(i) + Vec3{ 0, 0, 1.0 }, mx, my, 2.6, 30.0f)) {
-					if (g_inMortar >= 0) {
+					if (g_inMortar >= 0 && g_ings[i].Grinds()) {
 						Toast("Tip the mortar out into a dish first");
 						return;
 					}
@@ -773,8 +788,32 @@ namespace Brew
 		{
 			switch (g_hold) {
 			case Hold::Ingredient:
-				if (g_held >= 0) {
+				if (g_held >= 0 && !g_ings[g_held].Grinds()) {
+					// a liquid or a powder: straight into a dish
+					auto&     in = g_ings[g_held];
+					const int d = DishUnder(mx, my);
+					in.at = Ing::At::Rack;
+					if (d >= 0 && IngInDish(d) < 0) {
+						in.at = Ing::At::Dish;
+						in.dish = d;
+						in.left = kDishFull;
+						const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
+						const float dust[4] = { 0.72f, 0.66f, 0.56f, 1.0f };
+						Spray(DishAt(d) + Vec3{ 0, 0, 2.5 }, in.Liquid() ? 10 : 24, in.Liquid() ? col : dust, 0.8, -1.0, in.Liquid() ? 0.12f : 0.08f, 0.9);
+						Audio::Take(in.Liquid() ? "plop_" : "pour_", 0.7f);
+						if (in.Liquid()) {
+							Audio::Take("clink_", 0.35f);  // (the shell, the stopper)
+						}
+					} else if (d >= 0) {
+						Toast("That dish already has something in it");
+					} else if (OverMortar(mx, my)) {
+						Toast(fmt::format("No need to grind the {}: put it straight in a dish", in.name));
+					}
+				} else if (g_held >= 0) {
 					auto& in = g_ings[g_held];
+					if (DishUnder(mx, my) >= 0) {
+						Toast(fmt::format("Grind the {} in the mortar first", in.name));
+					}
 					if (OverMortar(mx, my) && g_inMortar < 0) {
 						in.at = Ing::At::Mortar;
 						g_inMortar = g_held;
@@ -937,12 +976,17 @@ namespace Brew
 					const double amt = (std::min)(g_ings[i].left, kPourRate * dt);
 					if (g_flask->Pour(i, amt)) {
 						g_ings[i].left -= amt;
-						const float col[4] = { 0.74f, 0.68f, 0.58f, 1.0f };
-						Spray(g_carry + Vec3{ (MouthAt().x - g_carry.x) * 0.3, (MouthAt().y - g_carry.y) * 0.3, -0.6 }, 3, col, 0.4, -2.0, 0.06f, MouthAt().z - 1.0);
+						const auto& in = g_ings[i];
+						const float col[4] = { in.Liquid() ? in.colour[0] : 0.74f, in.Liquid() ? in.colour[1] : 0.68f, in.Liquid() ? in.colour[2] : 0.58f, 1.0f };
+						Spray(g_carry + Vec3{ (MouthAt().x - g_carry.x) * 0.3, (MouthAt().y - g_carry.y) * 0.3, -0.6 }, 3, col, 0.4, -2.0, in.Liquid() ? 0.1f : 0.06f, MouthAt().z - 1.0);
 						if (g_clock > g_pourSound) {
 							g_pourSound = g_clock + 0.32;
-							Audio::Take("pour_", 0.55f);
-							Audio::Take("plop_", 0.25f);
+							if (in.Liquid()) {
+								Audio::Take("plop_", 0.5f);
+							} else {
+								Audio::Take("pour_", 0.55f);
+								Audio::Take("plop_", 0.25f);
+							}
 						}
 					}
 				}
@@ -1119,8 +1163,26 @@ namespace Brew
 					Scene::Place(id, base, T, 1.0f);
 				}
 				if (const int i = IngInDish(d); i >= 0) {
-					auto& in = g_ings[i];
-					Heap(in, base + T.Rotate(Vec3{ 0, 0, 0.35 }), L::kDishR * 0.78 * std::sqrt(Clamp(in.left / kDishFull, 0.0, 1.0)), g_flask->At(i).Paste());
+					auto&        in = g_ings[i];
+					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
+					if (in.Liquid()) {
+						// a pool, level whichever way the dish tips (and gone once it's poured)
+						Scene::Hide(in.powder, true);
+						if (in.pool >= 0) {
+							const double r = L::kDishR * (0.45 + 0.4 * std::sqrt(full));
+							Scene::Hide(in.pool, full < 0.02);
+							Scene::Place(in.pool, base + T.Rotate(Vec3{ 0, 0, 0.3 + 0.5 * full }), RotZ(g_clock * 0.2), 1.0f);
+							Scene::Stretch(in.pool, static_cast<float>(r), static_cast<float>(r), 1.0f);
+							auto& lk = Scene::LookOf(in.pool);
+							lk.lift[0] = in.colour[0], lk.lift[1] = in.colour[1], lk.lift[2] = in.colour[2], lk.lift[3] = 0.95f;
+							lk.shadow = false;
+							lk.unshadowed = true;
+							lk.occludes = false;
+							lk.fx[3] = 0.8f;  // wet
+						}
+					} else {
+						Heap(in, base + T.Rotate(Vec3{ 0, 0, 0.35 }), L::kDishR * 0.78 * std::sqrt(full), g_flask->At(i).Paste());
+					}
 				}
 			}
 			// ---- the burner's flame and its knob
@@ -1229,6 +1291,7 @@ namespace Brew
 				for (auto& in : g_ings) {
 					Scene::Hide(in.powder, true);
 					Scene::Hide(in.whole, true);
+					Scene::Hide(in.pool, true);
 				}
 				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
 					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
@@ -1347,7 +1410,10 @@ namespace Brew
 			}
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				const auto& in = g_ings[i];
-				out.push_back({ fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)), in.at == Ing::At::Dish });
+				const auto text = in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
+				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
+				                                fmt::format("The {} into a dish (a powder already)", in.name);
+				out.push_back({ text, in.at == Ing::At::Dish });
 			}
 			out.push_back({ "Bring the water to a simmer", g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
@@ -1395,6 +1461,11 @@ namespace Brew
 				return "Drag the burner's knob up to bring the water to a simmer";
 			}
 			if (anyRack && !anyDish) {
+				for (const auto& in : g_ings) {
+					if (in.at == Ing::At::Rack && !in.Grinds()) {
+						return fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
+					}
+				}
 				return "Drag an ingredient into the mortar";
 			}
 			if (anyDish && !f.AllIn()) {
@@ -1404,7 +1475,12 @@ namespace Brew
 				return "Carry a dish over the flask to pour a dose: hardest first, each once the last has gone in";
 			}
 			if (anyRack) {
-				return "Drag the next ingredient into the mortar";
+				for (const auto& in : g_ings) {
+					if (in.at == Ing::At::Rack) {
+						return in.Grinds() ? fmt::format("Drag the {} into the mortar", in.name) :
+						                     fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
+					}
+				}
 			}
 			if (f.Temp() > hb::Flask::kSimmerHi + 0.03 && !f.HeadOn()) {
 				return "It's boiling: turn the flame down to a simmer";
@@ -1624,6 +1700,7 @@ namespace Brew
 		{
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
+				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
 				"Heat: drag the burner's knob up. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",

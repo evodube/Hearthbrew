@@ -13,12 +13,22 @@
 // like any brewed potion, and named for its rank ("Master Poison of Paralysis"). Quick Brew leaves the game's own.
 namespace Potions
 {
+	// How an ingredient's made ready: ground in the mortar, or (a liquid, or a powder already) straight into a dish
+	enum class Prep
+	{
+		Grind,
+		Liquid,  // an egg cracked, an oil or blood poured
+		Powder   // a dust, salts, bone meal: tipped in as it is
+	};
+
 	struct Ingredient
 	{
 		RE::IngredientItem* form = nullptr;
 		std::string         name;
 		std::string         model;     // meshes\-relative
 		double              hardness = 0.5;  // 0 a petal .. 1 a bone (how fine it grinds, how long it steeps)
+		Prep                prep = Prep::Grind;
+		float               colour[3]{ 0.8f, 0.6f, 0.25f };  // a liquid's colour in its dish
 	};
 
 	struct Brew
@@ -41,6 +51,7 @@ namespace Potions
 	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name);
 
 	double Hardness(const std::string& a_name);
+	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3]);
 
 	// SKSE co-save: which created potions are ours, and their names
 	void Save(SKSE::SerializationInterface* a_intfc);

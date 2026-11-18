@@ -18,6 +18,7 @@ effects it has. Every ingredient and effect in your game is used as it is, the g
 | Step | What you do | What you read it from |
 | --- | --- | --- |
 | Grind | Drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. Drag the mortar over a dish to tip it out. | The powder in the mortar |
+| (or not) | Eggs, oils, blood, venom, ichor, ectoplasm, fat, honey, jelly and sap need no grinding: drag them straight onto a dish, cracked or poured. Dusts, salts and bone meal are powders already: straight onto a dish too. Only what's ground is judged on its grind. | |
 | Heat | Drag the burner's knob up to bring the flask of water to a simmer, and keep it there. | The bubbles and the steam |
 | Measure and add | Carry each dish over the flask's neck to pour a dose (about two thirds of the dish), hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling into the water |
 | Steep | Keep it at a simmer while it steeps. | The colour deepening |

@@ -112,6 +112,7 @@ namespace hb
 		static constexpr double kDose = 1.0;  // one measured dose
 
 		double hardness = 0.5;
+		bool   grind = true;      // ground in the mortar (false: a liquid, or a powder already: straight into a dish)
 		double ground = 0.0;      // 0 whole .. 1 dust
 		double dosed = 0.0;       // how much has gone into the flask (kDose is right)
 		int    order = -1;        // when it went in (0 first), -1 not yet
@@ -157,7 +158,8 @@ namespace hb
 		static constexpr double kDistil = 0.78;                      // drops come off the alembic above this
 		static constexpr double kScorch = 0.96;                      // and above this it's too hot: the cut smears
 
-		explicit Flask(const double* a_hardness, int a_count);
+		// a_grind: which of them are ground (null: all of them)
+		Flask(const double* a_hardness, int a_count, const bool* a_grind = nullptr);
 
 		int      Count() const { return _n; }
 		Reagent& At(int a_i) { return _r[a_i]; }

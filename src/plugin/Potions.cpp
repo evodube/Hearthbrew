@@ -153,6 +153,69 @@ namespace Potions
 		}
 	}
 
+	Prep PrepOf(const std::string& a_name, float (&a_colour)[3])
+	{
+		// by whole words ("oil", not the "oil" in "boil"; "ash" is left alone: Ash Creep Cluster is no powder)
+		std::vector<std::string> words;
+		{
+			std::string w;
+			for (char c : Lower(a_name) + " ") {
+				if (std::isalpha(static_cast<unsigned char>(c))) {
+					w += c;
+				} else if (!w.empty()) {
+					words.push_back(w);
+					w.clear();
+				}
+			}
+		}
+		auto word = [&](std::initializer_list<const char*> a_ws) {
+			for (const auto& w : words) {
+				for (const char* x : a_ws) {
+					if (w == x) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		auto set = [&](float r, float g, float b) {
+			a_colour[0] = r, a_colour[1] = g, a_colour[2] = b;
+		};
+		const auto n = Lower(a_name);
+		if (word({ "egg", "eggs", "roe" })) {
+			set(0.95f, 0.72f, 0.18f);  // the yolk
+			return Prep::Liquid;
+		}
+		if (word({ "blood" })) {
+			set(0.45f, 0.04f, 0.05f);
+			return Prep::Liquid;
+		}
+		if (word({ "venom", "ichor", "slime", "bile" })) {
+			set(0.42f, 0.62f, 0.16f);
+			return Prep::Liquid;
+		}
+		if (word({ "ectoplasm" })) {
+			set(0.62f, 0.82f, 0.92f);
+			return Prep::Liquid;
+		}
+		if (word({ "jelly" })) {
+			set(0.55f, 0.75f, 0.78f);
+			return Prep::Liquid;
+		}
+		if (word({ "oil", "fat", "tallow", "wax" })) {
+			set(0.86f, 0.74f, 0.42f);
+			return Prep::Liquid;
+		}
+		if (word({ "honey", "nectar", "sap", "syrup", "milk", "water", "mead", "wine", "juice" })) {
+			set(0.82f, 0.56f, 0.12f);
+			return Prep::Liquid;
+		}
+		if (word({ "dust", "salts", "salt", "powder", "meal", "sand", "pollen", "ashes" }) || n.find("bone meal") != std::string::npos) {
+			return Prep::Powder;
+		}
+		return Prep::Grind;
+	}
+
 	double Hardness(const std::string& a_name)
 	{
 		const auto n = Lower(a_name);
@@ -225,7 +288,9 @@ namespace Potions
 			i.name = ing->GetName() ? ing->GetName() : "Ingredient";
 			auto* m = ing->As<RE::TESModel>();
 			i.model = m && m->GetModel() ? m->GetModel() : "";
-			i.hardness = Hardness(i.name);
+			i.prep = PrepOf(i.name, i.colour);
+			// (a liquid mixes in at once, a powder nearly so: they go in last)
+			i.hardness = i.prep == Prep::Liquid ? 0.05 : i.prep == Prep::Powder ? 0.12 : Hardness(i.name);
 			a_out.ings.push_back(std::move(i));
 		}
 		g_waiting = nullptr;

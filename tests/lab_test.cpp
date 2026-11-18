@@ -249,6 +249,41 @@ static void TestRanks()
 	}
 }
 
+static void TestLiquid()
+{
+	// an egg (a liquid, not ground) and a root: the egg's left as it is, and still a Master
+	const double h[2] = { 0.05, 0.7 };
+	const bool   g[2] = { false, true };
+	Bench        k(h, 2);
+	k.f = Flask(h, 2, g);
+	CHECK(k.f.At(0).GrindScore() == 1.0, "an egg isn't ground: %.2f", k.f.At(0).GrindScore());
+	GrindTo(k.f.At(1), k.f.At(1).Target());
+	k.HoldAt(0.6, 20.0);
+	k.f.Pour(1, 1.0);
+	while (k.f.At(1).dissolved < 0.9) {
+		k.HoldAt(0.6, kDt);
+	}
+	k.f.Pour(0, 1.0);
+	while (k.f.Steeped() < 1.0) {
+		k.HoldAt(0.6, kDt);
+	}
+	k.f.SetHead(true);
+	int guard = 0;
+	while (!k.f.Done() && ++guard < 60 * 300) {
+		k.HoldAt(0.88, kDt);
+		if (k.f.Dripping()) {
+			k.f.SetVial(k.f.Cloudiness() < 0.02);
+		}
+	}
+	const Result r = k.f.Score();
+	Print("egg and root", r);
+	CHECK(r.rank == Rank::Master, "an egg and a root brewed well: %s", RankName(r.rank));
+	const double e[2] = { 0.05, 0.1 };
+	const bool   none[2] = { false, false };
+	Flask        f(e, 2, none);
+	CHECK(f.Score().count == 5, "nothing ground: no grind line (%d lines)", f.Score().count);
+}
+
 static void TestSealed()
 {
 	const double h[2] = { 0.3, 0.8 };
@@ -276,6 +311,7 @@ int main()
 	TestMiddling();
 	TestScorch();
 	TestRanks();
+	TestLiquid();
 	TestSealed();
 	if (g_fail) {
 		std::printf("%d failed\n", g_fail);

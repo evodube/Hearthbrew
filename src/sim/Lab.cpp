@@ -103,6 +103,9 @@ namespace hb
 
 	double Reagent::GrindScore() const
 	{
+		if (!grind) {
+			return 1.0;  // nothing to grind
+		}
 		const double d = ground - Target();
 		const double off = m::Abs(d) - 0.06;  // near enough is right
 		if (off <= 0.0) {
@@ -144,11 +147,15 @@ namespace hb
 	void Burner::Step(double a_dt) { _flame = Lag(_flame, _wick, 1.2, a_dt); }
 
 	// ------------------------------------------------------------------ the flask
-	Flask::Flask(const double* a_hardness, int a_count)
+	Flask::Flask(const double* a_hardness, int a_count, const bool* a_grind)
 	{
 		_n = a_count < 0 ? 0 : (a_count > kMax ? kMax : a_count);
 		for (int i = 0; i < _n; ++i) {
 			_r[i].hardness = m::Clamp(a_hardness[i], 0.0, 1.0);
+			_r[i].grind = a_grind ? a_grind[i] : true;
+			if (!_r[i].grind) {
+				_r[i].ground = _r[i].Target();  // as it comes
+			}
 		}
 	}
 
@@ -274,19 +281,26 @@ namespace hb
 		Line   lines[6];
 		double w[6] = { 1.0, 0.6, 0.8, 1.0, 0.8, 1.4 };
 
-		// the grind
+		// the grind (of the ones that are ground: a liquid or a powder isn't)
 		double grind = 0.0, dose = 0.0, worst = 2.0;
-		int    worstAt = 0;
+		int    worstAt = 0, ground = 0;
 		for (int i = 0; i < _n; ++i) {
+			dose += _r[i].DoseScore();
+			if (!_r[i].grind) {
+				continue;
+			}
 			const double g = _r[i].GrindScore();
 			grind += g;
-			dose += _r[i].DoseScore();
+			++ground;
 			if (g < worst) {
 				worst = g;
 				worstAt = i;
 			}
 		}
-		grind = _n ? grind / _n : 0.0;
+		grind = ground ? grind / ground : 1.0;
+		if (!ground) {
+			w[0] = -1.0;  // nothing was ground: the line's left out
+		}
 		dose = _n ? dose / _n : 0.0;
 		lines[0] = { "The grind", _n ? (grind >= 0.9 ? "Each one ground just right" : _r[worstAt].GrindVerdict()) : "Nothing ground", grind };
 
