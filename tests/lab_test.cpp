@@ -1,4 +1,4 @@
-// Hearthbrew's lab, played by script: a careful alchemist earns the whole bonus, a careless one gets the game's own.
+// Hearthbrew's lab, played by script: a careful alchemist is a Master, a careless one Failed (the game's own strength).
 #include "../src/sim/Lab.h"
 
 #include <cmath>
@@ -19,7 +19,7 @@ static int g_fail = 0;
 
 static void Print(const char* a_name, const Result& r)
 {
-	std::printf("%-26s +%2.0f%%  q %.2f", a_name, r.bonus * 100.0, r.quality);
+	std::printf("%-18s %-10s +%2.0f%%  q %.2f", a_name, RankName(r.rank), r.bonus * 100.0, r.quality);
 	for (int i = 0; i < r.count; ++i) {
 		std::printf(" | %s: %s (%.2f)", r.lines[i].label, r.lines[i].verdict, r.lines[i].score);
 	}
@@ -153,9 +153,9 @@ static void TestCareful()
 	const double three[3] = { 0.5, 1.0, 0.1 };
 	const Result a = Careful(two, 2, true);
 	const Result b = Careful(three, 3, true);
-	CHECK(a.bonus > kMaxBonus * 0.95, "careful two-ingredient brew earns +%.0f%% (%.2f)", a.bonus * 100, a.quality);
-	CHECK(b.bonus > kMaxBonus * 0.95, "careful three-ingredient brew earns +%.0f%% (%.2f)", b.bonus * 100, b.quality);
-	CHECK(Careful(two, 2, false, 0.35).bonus > 0.33, "the INI's cap is the most it can earn");
+	CHECK(a.rank == Rank::Master && a.bonus == kMaxBonus, "careful two-ingredient brew is %s +%.0f%%", RankName(a.rank), a.bonus * 100);
+	CHECK(b.rank == Rank::Master, "careful three-ingredient brew is %s (%.2f)", RankName(b.rank), b.quality);
+	CHECK(std::abs(Careful(two, 2, false, 0.4).bonus - 0.4) < 1e-9, "the INI's MaxBonus is what a Master earns");
 }
 
 static void TestCareless()
@@ -171,7 +171,7 @@ static void TestCareless()
 	k.Run(120.0);
 	const Result r = k.f.Score();
 	Print("careless", r);
-	CHECK(r.bonus == 0.0, "careless brew is the game's own, no less (+%.0f%%)", r.bonus * 100);
+	CHECK(r.rank == Rank::Failed && r.bonus == 0.0, "careless brew is %s +%.0f%%: the game's own, no less", RankName(r.rank), r.bonus * 100);
 }
 
 static void TestMiddling()
@@ -199,7 +199,7 @@ static void TestMiddling()
 	}
 	const Result r = k.f.Score();
 	Print("caught the heads", r);
-	CHECK(r.bonus > kMaxBonus * 0.3 && r.bonus < kMaxBonus * 0.8, "heads in the vial: +%.0f%%", r.bonus * 100);
+	CHECK(r.rank == Rank::Adept || r.rank == Rank::Apprentice, "heads in the vial: %s", RankName(r.rank));
 	CHECK(r.lines[5].score < 0.85, "the cut shows it: %.2f", r.lines[5].score);
 }
 
@@ -228,8 +228,22 @@ static void TestScorch()
 	}
 	const Result r = k.f.Score();
 	Print("full flame", r);
-	CHECK(r.bonus < kMaxBonus * 0.7, "boiling it hard costs the bonus: +%.0f%%", r.bonus * 100);
+	CHECK(r.rank < Rank::Expert, "boiling it hard is no Expert: %s", RankName(r.rank));
 	CHECK(r.lines[5].score < 0.8, "the cut is muddied: %.2f", r.lines[5].score);
+}
+
+static void TestRanks()
+{
+	CHECK(RankBonus(Rank::Failed) == 0.0 && std::abs(RankBonus(Rank::Adept) - 0.10) < 1e-9 && RankBonus(Rank::Master) == kMaxBonus, "the steps");
+	for (int k = 0; k <= 100; ++k) {  // the rank never goes down as the work gets better
+		Line   a{ "a", "", k / 100.0 }, b{ "b", "", k / 100.0 };
+		Line   lo[2] = { a, b };
+		double w[2] = { 1, 1 };
+		static Rank last = Rank::Failed;
+		const Rank r = Grade(lo, w, 2, 1, kMaxBonus).rank;
+		CHECK(r >= last, "rank fell at %.2f", k / 100.0);
+		last = r;
+	}
 }
 
 static void TestSealed()
@@ -255,6 +269,7 @@ int main()
 	TestCareless();
 	TestMiddling();
 	TestScorch();
+	TestRanks();
 	TestSealed();
 	if (g_fail) {
 		std::printf("%d failed\n", g_fail);

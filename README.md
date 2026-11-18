@@ -6,9 +6,9 @@ own meshes wherever your load order has them.
 Use an alchemy lab and pick your ingredients in the game's own menu as always. Then:
 
 - **Quick Brew** makes the game's own potion, as if Hearthbrew weren't installed.
-- **Brew by Hand** opens the lab drawn over the paused game, where you make it yourself. It comes out a
-  **Handbrewed** potion (*Handbrewed Potion of Restore Health*), up to 20% stronger than the game's the better you
-  brewed it. A poor brew is simply as strong as the game's own: brewing by hand never makes anything worse.
+- **Brew by Hand** opens the lab drawn over the paused game, where you make it yourself. How well you brewed it goes
+  in front of its name, from *Failed Poison of Paralysis* to *Master Poison of Paralysis*, and each rank is stronger
+  than the game's own. A Failed brew is simply as strong as the game's: brewing by hand never makes anything worse.
 
 Every ingredient and effect in your game is used as it is (the game's own and any mod's). Hearthbrew only changes how
 strong the potion you make is, never which effects it has.
@@ -25,26 +25,32 @@ strong the potion you make is, never which effects it has.
 
 There are no gauges: as in Hearthcooking, you read the lab from the lab.
 
-## The bonus
+## The ranks
 
-How well you brewed decides one bonus on top of the game's potion: its effects as much stronger and longer, and its
-price as much higher. A flawless brew earns the whole of it (20%, `MaxBonus` in the INI); a careless one earns nothing
-and is as strong as the game's own. Each step counts (the grind, the measure, the order, the heat, the steep), and the
-cut most of all: the bonus can never be more than the clearness of what's in the vial allows.
+A potion brewed by hand is named for how well it was made; one from Quick Brew keeps the game's own name
+(*Poison of Paralysis*), so you can always tell your own work from the game's.
 
-When you stopper the vial, the recipe card shows how each step went and what the potion earned.
+| Rank | Example | Strength, duration and price |
+| --- | --- | --- |
+| Failed | Failed Poison of Paralysis | the game's own |
+| Apprentice | Apprentice Poison of Paralysis | +5% |
+| Adept | Adept Poison of Paralysis | +10% |
+| Expert | Expert Poison of Paralysis | +15% |
+| Master | Master Poison of Paralysis | +20% |
 
-Every potion you brew by hand is named **Handbrewed** (`HandbrewedName` in the INI, `{name}` being the game's own
-name), bonus or not, so you can always tell your own work from the game's. Poisons too. The bonus sits on top of
-everything the game already does (your Alchemy skill, perks, Fortify Alchemy).
+Each step counts (the grind, the measure, the order, the heat, the steep), and the cut most of all: a potion can rank
+no higher than the clearness of what's in the vial allows. When you stopper the vial, the recipe card shows how each
+step went and the rank it earned. The bonus sits on top of everything the game already does (your Alchemy skill,
+perks, Fortify Alchemy). `MaxBonus` in the INI sets what a Master earns (the other ranks are steps up to it), and
+`[Names]` the words for each rank.
 
 ## How it's built
 
 - `src/sim/Lab` - the rules, plain C++ with no game code: the grind, the burner and the flask's heat, the powders going
-  into the water, the steep, the distillate's heads, heart and tails, and the bonus it earns. Tested by `tests/lab_test.cpp`,
+  into the water, the steep, the distillate's heads, heart and tails, and the rank it earns. Tested by `tests/lab_test.cpp`,
   which plays careful and careless alchemists by script.
 - `src/plugin` - the SKSE plugin (to come): the menu over the alchemy lab, the lab scene with Hearthcooking's renderer,
-  and the bonus and the Handbrewed name on the potion the game makes.
+  and the rank's name and bonus on the potion the game makes.
 
 ```
 g++ -std=c++20 -O2 -o build/lab_test tests/lab_test.cpp src/sim/Lab.cpp && ./build/lab_test

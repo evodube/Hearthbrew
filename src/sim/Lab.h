@@ -16,14 +16,27 @@
 //   5. Turn the flame up to distil: the first drops off the alembic are cloudy (the heads), then it runs clear
 //      (the heart), then cloudy again (the tails). Slide the vial under for the heart only.
 //
-// Nothing here can make a potion worse than the game's own: a brew earns a bonus on top of the game's potion, from
-// nothing (the game's own) up to kMaxBonus for a flawless one.
+// Nothing here can make a potion worse than the game's own. A brew earns a rank, which goes in front of the game's
+// name for the potion (Master Poison of Paralysis), and each rank above Failed adds a step of bonus on top of the
+// game's potion, up to kMaxBonus for Master. A Failed brew is as strong as the game's own.
 
 #include "Math.h"
 
 namespace hb
 {
-	constexpr double kMaxBonus = 0.20;  // a flawless brew: 20% stronger, longer and dearer than the game's
+	constexpr double kMaxBonus = 0.20;  // Master: 20% stronger, longer and dearer than the game's
+
+	enum class Rank
+	{
+		Failed = 0,      // the game's own strength
+		Apprentice = 1,  // a quarter of the bonus
+		Adept = 2,       // half
+		Expert = 3,      // three quarters
+		Master = 4       // all of it
+	};
+
+	const char* RankName(Rank a_rank);
+	double      RankBonus(Rank a_rank, double a_maxBonus = kMaxBonus);
 
 	// ------------------------------------------------------------------ the scoring
 	struct Line
@@ -35,8 +48,9 @@ namespace hb
 
 	struct Result
 	{
+		Rank   rank = Rank::Failed;
 		double quality = 0.0;  // 0..1, the weighted lines
-		double bonus = 0.0;    // 0..a_maxBonus on top of the game's potion (0.12: 12% stronger)
+		double bonus = 0.0;    // on top of the game's potion, the rank's step (0.1: 10% stronger)
 		Line   lines[8]{};
 		int    count = 0;
 	};
@@ -152,8 +166,8 @@ namespace hb
 		HeatLog _heat{ kSimmerLo, kSimmerHi };
 	};
 
-	// Puts the weighted lines together into a quality and the bonus it earns. A brew needs a quality over 0.3 to earn
-	// anything; from there the bonus climbs to a_maxBonus at 0.95 and over. a_key is the line that says whether
-	// there's a potion worth the name at all: the bonus can't go past that line's own share of it.
+	// Puts the weighted lines together into a quality, a rank and its bonus. How far the quality goes from 0.3 (nothing
+	// earned) to 0.95 (flawless) decides the rank. a_key is the line that says whether there's a potion worth the name
+	// at all: the rank can't go past that line's own score.
 	Result Grade(const Line* a_lines, const double* a_weights, int a_count, int a_key, double a_maxBonus);
 }

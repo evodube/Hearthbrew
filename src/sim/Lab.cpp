@@ -10,6 +10,24 @@ namespace hb
 		constexpr double kDropsPerRun = 120.0;  // drops in the whole distillate
 	}
 
+	const char* RankName(Rank a_rank)
+	{
+		switch (a_rank) {
+		case Rank::Apprentice:
+			return "Apprentice";
+		case Rank::Adept:
+			return "Adept";
+		case Rank::Expert:
+			return "Expert";
+		case Rank::Master:
+			return "Master";
+		default:
+			return "Failed";
+		}
+	}
+
+	double RankBonus(Rank a_rank, double a_maxBonus) { return m::Max(0.0, a_maxBonus) * static_cast<int>(a_rank) / 4.0; }
+
 	// ------------------------------------------------------------------ the scoring
 	void HeatLog::Add(double a_temp, double a_dt)
 	{
@@ -54,7 +72,18 @@ namespace hb
 		if (a_key >= 0 && a_key < a_count) {
 			share = m::Min(share, a_lines[a_key].score);
 		}
-		r.bonus = m::Max(0.0, a_maxBonus) * share;
+		if (share >= 0.9) {
+			r.rank = Rank::Master;
+		} else if (share >= 0.7) {
+			r.rank = Rank::Expert;
+		} else if (share >= 0.45) {
+			r.rank = Rank::Adept;
+		} else if (share >= 0.2) {
+			r.rank = Rank::Apprentice;
+		} else {
+			r.rank = Rank::Failed;
+		}
+		r.bonus = RankBonus(r.rank, a_maxBonus);
 		return r;
 	}
 
