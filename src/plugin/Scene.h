@@ -63,7 +63,8 @@ namespace Scene
 	// shape). Hidden until it's split; its bounds are the part's.
 	void  SetPart(Id a_id, int a_part);
 	bool  TexturePaths(Id a_id, std::string& a_diffuse, std::string& a_normal);  // its first shape's textures
-	int   Drawn(Id a_id);  // how many of its parts were drawn last frame (0: it's placed but nothing of it shows)
+	int   Drawn(Id a_id);
+	std::string WhyNotDrawn(Id a_id);  // shape by shape, why it isn't drawn (for the log)  // how many of its parts were drawn last frame (0: it's placed but nothing of it shows)
 	int   PartState(Id a_id);  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
 	// A dish's food texture: the diffuse of its part that isn't the bowl or plate (with the form's swaps); null till loaded
 	::ID3D11ShaderResourceView* FoodTexture(Id a_id);

@@ -709,6 +709,17 @@ def lab():
         clove(cloves, (x * 1.15, y * 1.15, up * 1.15), yaw, roll, 1.56 * 1.15, 70 + k)  # (15% bigger again)
     nif("GarlicCloves", [("Cloves", cloves, "clove", (0.45, 40))])
 
+    # a sprig's worth of berries, for berries whose own mesh the lab can't draw: a loose cluster of little balls, the
+    # DLL tints them the juice's colour (about 3 across, its base at the origin)
+    berries = Mesh()
+    g = np.random.default_rng(41)
+    spots = [(0, 0, 0.42)] + [(0.78 * math.cos(a), 0.78 * math.sin(a), 0.36) for a in np.linspace(0, 2 * math.pi, 7, endpoint=False)] + \
+            [(0.38 * math.cos(a), 0.38 * math.sin(a), 0.95) for a in np.linspace(0.4, 2 * math.pi + 0.4, 4, endpoint=False)]
+    for k, (x, y, z) in enumerate(spots):
+        r = 0.36 + 0.08 * g.random()
+        berries.ellipsoid((x + 0.08 * g.random(), y + 0.08 * g.random(), z), r, r, r * 0.95, 14, 9, noise=0.03, seed=50 + k)
+    nif("Berries", [("Berries", berries, "water", (1.4, 70))])
+
     # an egg cracked into a dish: the yolk (a unit ball, squashed by the DLL) and the white (a thin lens, unit radius)
     yolk = Mesh()
     yolk.ellipsoid((0, 0, 0), 1.0, 1.0, 1.0, 28, 16)

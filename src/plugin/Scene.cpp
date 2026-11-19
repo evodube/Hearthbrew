@@ -1033,6 +1033,42 @@ namespace Scene
 
 	int Drawn(Id a_id) { return Valid(a_id) ? g_props[a_id].drawn : 0; }
 
+	std::string WhyNotDrawn(Id a_id)
+	{
+		if (!Valid(a_id) || !g_props[a_id].node) {
+			return "not loaded";
+		}
+		auto&       p = g_props[a_id];
+		std::string out;
+		int         n = 0;
+		RE::BSVisit::TraverseScenegraphGeometries(p.node.get(), [&](RE::BSGeometry* a_geo) {
+			++n;
+			const char* kind = a_geo && a_geo->GetRTTI() ? a_geo->GetRTTI()->name : "?";
+			std::string why;
+			auto*       tri = a_geo ? a_geo->AsTriShape() : nullptr;
+			auto&       gd = a_geo->GetGeometryRuntimeData();
+			auto*       prop = gd.shaderProperty.get();
+			auto*       lit = prop ? netimmerse_cast<RE::BSLightingShaderProperty*>(prop) : nullptr;
+			Buffers     bufs;
+			if (!tri) {
+				why = "not a triangle shape";
+			} else if (!Visible(a_geo, p.node.get())) {
+				why = "hidden";
+			} else if (!lit) {
+				why = fmt::format("its shader isn't a lighting shader ({})", prop && prop->GetRTTI() ? prop->GetRTTI()->name : "none");
+			} else if (!lit->material) {
+				why = "no material";
+			} else if (!BuffersOf(a_geo, bufs)) {
+				why = fmt::format("no vertex data on the graphics card (renderer data {}, skin {})", gd.rendererData ? "yes" : "none", gd.skinInstance ? "yes" : "none");
+			} else {
+				why = "drawable";
+			}
+			out += fmt::format("{}[{} '{}': {}]", out.empty() ? "" : " ", kind, a_geo && a_geo->name.c_str() ? a_geo->name.c_str() : "", why);
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+		return n ? out : "no shapes at all";
+	}
+
 	std::vector<std::string> ShapeNames(Id a_id)
 	{
 		std::vector<std::string> out;

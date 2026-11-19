@@ -1310,7 +1310,8 @@ namespace Brew
 			if (in.white >= 0) {
 				Scene::Hide(in.white, !in_);
 				if (in_) {
-					const double spread = L::kDishR * (0.3 + 0.32 * Clamp((t - 0.75) / 0.4, 0.0, 1.0)) * k;  // runs out once it lands
+					// runs out once it lands (no wider than the bowl's floor; narrower as the dish tips)
+					const double spread = L::kDishR * (0.3 + 0.18 * Clamp((t - 0.75) / 0.4, 0.0, 1.0)) * k * (a_held ? 1.0 - 0.45 * Smooth(g_pourT) : 1.0);
 					Scene::Place(in.white, at + a_tilt.Rotate({ 0, 0, -0.04 }), a_tilt * RotZ(0.7), static_cast<float>(spread));
 					Scene::Stretch(in.white, 1.0f, 0.88f, 0.5f);
 					auto& wl = Scene::LookOf(in.white);
@@ -1463,7 +1464,7 @@ namespace Brew
 						if (in.whole < 0 || in.waited > 1.2) {
 							// that mesh has nothing the lab can draw: the next that carries its name
 							if (in.whole >= 0) {
-								spdlog::info("Lab: the {}: {} shows nothing, trying the next", in.name, in.meshes[in.tried]);
+								spdlog::info("Lab: the {}: {} shows nothing, trying the next: {}", in.name, in.meshes[in.tried], Scene::WhyNotDrawn(in.whole));
 							}
 							Scene::Remove(in.whole);
 							in.whole = -1;
@@ -1473,7 +1474,7 @@ namespace Brew
 							}
 							if (in.whole < 0) {
 								spdlog::warn("Lab: none of the {}'s {} meshes showed: a stand-in is used", in.name, in.meshes.size());
-								in.standIn = Ours("Powder");
+								in.standIn = Ours(in.Juice() ? "Berries" : "Powder");  // (berries: a cluster of them)
 							}
 						}
 					} else if (in.standIn < 0 && !in.kept && in.whole >= 0 && in.tried < static_cast<int>(in.meshes.size())) {
@@ -1483,12 +1484,13 @@ namespace Brew
 						}
 					}
 					if (in.standIn >= 0) {
-						// a little heap of it, in its own colour if it's a liquid
-						Scene::Place(in.standIn, at, RotZ(i * 1.3), 1.6f);
-						Scene::Stretch(in.standIn, 1.0f, 1.0f, 0.7f);
+						// a little heap of it (or berries), in its own colour if it's a liquid
+						Scene::Place(in.standIn, at, RotZ(i * 1.3), in.Juice() ? 1.0f : 1.6f);
+						Scene::Stretch(in.standIn, 1.0f, 1.0f, in.Juice() ? 1.0f : 0.7f);
 						Scene::Hide(in.standIn, false);
 						auto& lk = Scene::LookOf(in.standIn);
-						lk.lift[0] = in.colour[0], lk.lift[1] = in.colour[1], lk.lift[2] = in.colour[2], lk.lift[3] = in.Liquid() ? 0.7f : 0.2f;
+						const float dk = in.Juice() ? 0.75f : 1.0f;  // (berries a shade darker than their juice)
+						lk.lift[0] = in.colour[0] * dk, lk.lift[1] = in.colour[1] * dk, lk.lift[2] = in.colour[2] * dk, lk.lift[3] = in.Liquid() ? 0.8f : 0.2f;
 					} else {
 						LayAlong(in.whole, at + Vec3{ 0, 0, LieHeight(in.whole, 4.4) * 0.5 }, { 1, 0.15, 0 }, 4.4, 0.0);
 					}
@@ -1529,13 +1531,21 @@ namespace Brew
 					auto&        in = g_ings[i];
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
 					const double dh = DishHeight(id);
-					if (in.Juice() && in.squeezed < 0.97 && in.whole >= 0) {
+					if (in.Juice() && in.squeezed < 0.97 && (in.whole >= 0 || in.standIn >= 0)) {
 						// the berries in the dish, pressed smaller as their juice runs out round them
 						const double sq = in.squeezed + (g_hold == Hold::Squeeze && g_held == d ? 0.04 * std::sin(g_clock * 18.0) : 0.0);
-						const double len = 2.8 * (1.0 - 0.65 * sq);
-						LayAlong(in.whole, base + T.Rotate(Vec3{ 0, 0, dh * 0.25 + LieHeight(in.whole, len) * 0.5 }), T.Rotate({ 1, 0.25, 0 }), len, 0.0);
+						if (in.whole >= 0) {
+							const double len = 2.8 * (1.0 - 0.65 * sq);
+							LayAlong(in.whole, base + T.Rotate(Vec3{ 0, 0, dh * 0.25 + LieHeight(in.whole, len) * 0.5 }), T.Rotate({ 1, 0.25, 0 }), len, 0.0);
+						} else {
+							const double k = 1.0 - 0.6 * sq;
+							Scene::Place(in.standIn, base + T.Rotate(Vec3{ 0, 0, dh * 0.22 }), T, static_cast<float>(0.75 * k));
+							Scene::Stretch(in.standIn, 1.0f, 1.0f, static_cast<float>(1.0 - 0.5 * sq));  // (squashed flat)
+							Scene::Hide(in.standIn, false);
+						}
 					} else if (in.Juice()) {
 						Scene::Hide(in.whole, true);
+						Scene::Hide(in.standIn, true);
 					}
 					if (in.ready) {
 						// its own bowl, its own powder in it, as it comes
@@ -1546,14 +1556,16 @@ namespace Brew
 						Scene::Hide(in.pool, true);
 						DrawEgg(in, d, base, T, dh, full, held);
 					} else if (in.Liquid()) {
-						// a pool inside the bowl, level whichever way the dish tips (and gone once it's poured): a bowl
-						// narrows to its floor, so the lower it sits the smaller it is
+						// a pool inside the bowl: a bowl narrows to its floor, so the lower it sits the smaller it is. Tipped,
+						// it tips with the dish (a level pool would cut out through its side or its foot), runs toward the
+						// lip and narrows, and once it's well over it's all in the stream
 						Scene::Hide(in.powder, true);
 						if (in.pool >= 0) {
-							const double z = dh * (0.22 + 0.33 * full);
-							const double r = L::kDishR * (0.42 + 0.3 * (z / dh)) * (held ? 1.0 - 0.45 * Smooth(g_pourT) : 1.0);
-							Scene::Hide(in.pool, full < 0.02);
-							Scene::Place(in.pool, base + T.Rotate(Vec3{ 0, 0, z }), RotZ(g_clock * 0.2), 1.0f);
+							const double tip = held ? Smooth(g_pourT) : 0.0;
+							const double z = dh * (0.22 + 0.33 * full) * (1.0 - 0.3 * tip);
+							const double r = L::kDishR * (0.42 + 0.3 * (z / dh)) * (1.0 - 0.6 * tip);
+							Scene::Hide(in.pool, full < 0.02 || tip > 0.7);
+							Scene::Place(in.pool, base + T.Rotate(Vec3{ 0, 0, z }), T * RotZ(g_clock * 0.2), 1.0f);
 							Scene::Stretch(in.pool, static_cast<float>(r), static_cast<float>(r), 1.0f);
 							auto& lk = Scene::LookOf(in.pool);
 							lk.lift[0] = in.colour[0], lk.lift[1] = in.colour[1], lk.lift[2] = in.colour[2], lk.lift[3] = 0.95f;
@@ -2351,7 +2363,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
