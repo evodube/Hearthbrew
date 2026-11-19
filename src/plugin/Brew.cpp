@@ -753,8 +753,10 @@ namespace Brew
 			Vec3 mn, mx;
 			if (Game(Kit::Role::Burner) && Scene::Bounds(P.burner, mn, mx) &&
 				FitBox(P.burner, Kit::Get(Kit::Role::Burner), CandleAt(), { 2.6, 2.6, L::kCandleH }, 0.0, false, p)) {
-				const Vec3 top = p.q.Rotate(Vec3{ (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mx.z }) * p.s + p.pos;
-				return top + Vec3{ 0, 0, 0.12 };
+				Vec3 tp{ (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mx.z };
+				Scene::TopPoint(P.burner, tp);  // (the wick: the very top of the tallest candle, not the middle of the dish)
+				const Vec3 top = p.q.Rotate(tp) * p.s + p.pos;
+				return top + Vec3{ 0, 0, 0.2 };
 			}
 			return CandleAt() + Vec3{ 0, 0, L::kCandleH + 0.12 };
 		}
@@ -2959,9 +2961,9 @@ namespace Brew
 			{
 				const Vec3  cf = CandleFlameAt();
 				const float c[4] = { 1, 1, 1, 0.9f };
-				sp.push_back(Sprite(cf, 0.22f, c, Render3D::Sprite::Kind::Flame, 7.0f, 2.0f));
-				const float g[4] = { 1.0f, 0.6f, 0.25f, 0.18f };
-				sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.2 }, 1.6f, g, Render3D::Sprite::Kind::Glow));
+				sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.12 }, 0.36f, c, Render3D::Sprite::Kind::Flame, 7.0f, 2.2f));
+				const float g[4] = { 1.0f, 0.6f, 0.25f, 0.22f };
+				sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.35 }, 2.2f, g, Render3D::Sprite::Kind::Glow));
 			}
 			// the taper: lying by the candle, or held by its end (lit at the candle)
 			{

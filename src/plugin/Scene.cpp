@@ -34,6 +34,9 @@ namespace Scene
 			std::vector<Swap> swaps;
 			std::vector<std::string> hideShapes;
 			std::vector<ShapeBox>    shapeBoxes;  // each part's box, as last measured
+			int                      topState = 0;  // its highest point: 0 not asked, 1 asked, 2 known, 3 never came
+			hb::Vec3                 top;
+			int                      topTries = 0;
 			std::vector<std::string> keepShapes;  // (when set: only the shapes whose names hold one of these)
 			// One part of a mesh split by its pieces (1 the bowl, 2 the pestle; 0 the whole): our own index buffers
 			// for each shape, holding only that part's triangles
@@ -1091,6 +1094,71 @@ namespace Scene
 			return RE::BSVisit::BSVisitControl::kContinue;
 		});
 		return n ? out : "no shapes at all";
+	}
+
+	bool TopPoint(Id a_id, hb::Vec3& a_out)
+	{
+		if (!Valid(a_id) || !g_props[a_id].node) {
+			return false;
+		}
+		auto& p = g_props[a_id];
+		if (p.topState == 2) {
+			a_out = p.top;
+			return true;
+		}
+		if (p.topState == 3) {
+			return false;
+		}
+		std::vector<float> all;
+		bool               ready = true;
+		RE::BSVisit::TraverseScenegraphGeometries(p.node.get(), [&](RE::BSGeometry* a_geo) {
+			Buffers bufs;
+			if (LeftOut(p, a_geo) || !BuffersOf(a_geo, bufs) || !Visible(a_geo, p.node.get())) {
+				return RE::BSVisit::BSVisitControl::kContinue;
+			}
+			const auto id = (reinterpret_cast<std::uint64_t>(bufs.vb) ^ (static_cast<std::uint64_t>(bufs.vertexCount) << 48) ^ (bufs.desc * 0x9E3779B97F4A7C15ull)) + 0x5157;
+			std::vector<float>         pos;
+			std::vector<std::uint16_t> idx;
+			if (!Render3D::GeometryResult(id, pos, idx)) {
+				Render3D::RequestGeometry(id, bufs.vb, bufs.ib, bufs.desc, bufs.vertexCount, bufs.indexCount);
+				ready = false;
+				return RE::BSVisit::BSVisitControl::kContinue;
+			}
+			float rot[9], tr[3], sc;
+			Relative(p.node->world, a_geo->world, rot, tr, sc);
+			for (std::size_t k = 0; k + 2 < pos.size(); k += 3) {
+				for (int i = 0; i < 3; ++i) {
+					all.push_back((rot[i * 3] * pos[k] + rot[i * 3 + 1] * pos[k + 1] + rot[i * 3 + 2] * pos[k + 2]) * sc + tr[i]);
+				}
+			}
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+		if (!ready || all.empty()) {
+			if (++p.topTries > 120) {
+				p.topState = 3;
+			}
+			return false;
+		}
+		float lo = 1e9f, hi = -1e9f;
+		for (std::size_t k = 2; k < all.size(); k += 3) {
+			lo = (std::min)(lo, all[k]);
+			hi = (std::max)(hi, all[k]);
+		}
+		// the middle of what's near the very top (a candle's wick, the tallest candle's tip)
+		const float cut = hi - (hi - lo) * 0.04f;
+		double      sx = 0, sy = 0;
+		int         n = 0;
+		for (std::size_t k = 0; k + 2 < all.size(); k += 3) {
+			if (all[k + 2] >= cut) {
+				sx += all[k];
+				sy += all[k + 1];
+				++n;
+			}
+		}
+		p.top = { sx / (std::max)(1, n), sy / (std::max)(1, n), hi };
+		p.topState = 2;
+		a_out = p.top;
+		return true;
 	}
 
 	std::vector<ShapeBox> ShapeBoxes(Id a_id)
