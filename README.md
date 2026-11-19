@@ -54,8 +54,7 @@ The lab uses the game's own meshes wherever your load order has them: the table,
 for the dishes and the slop dish under the spout, an oil lamp (or a candle) for the burner, and an empty potion
 bottle or vial for the vial if your game has one; nothing else is set about. The
 game's mortar and pestle are one mesh: Hearthbrew splits it into its pieces (the bowl, the long thin pestle) so the
-pestle can grind, and checks the bowl for a hole where the pestle lay; if there is one, Hearthbrew's own bowl wears the
-game's mortar's textures instead. The ingredients are drawn from their own meshes; if one has nothing the lab can draw, every other mesh carrying
+pestle can grind (if it can't be split, Hearthbrew's own bowl and pestle wear the game's mortar's textures). The ingredients are drawn from their own meshes; if one has nothing the lab can draw, every other mesh carrying
 the ingredient's name is tried (an item's, a static's, the plant it's picked from) and the one that shows is kept in
 `[Ingredients]` in the INI (a stand-in only if none does),
 and the vial is the potion's own bottle. They're found when the game starts, by item name

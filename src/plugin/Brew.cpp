@@ -586,7 +586,10 @@ namespace Brew
 					Scene::SwapTextures(P.pestle, "Pestle", 0, d, n);
 				}
 			}
-			if (bowl == 2 || bowl == 3) {
+			if (bowl == 3) {
+				spdlog::info("Lab: the game's mortar's bowl may have a gap where its pestle lay; it's kept (it looked whole in game)");
+			}
+			if (bowl == 2) {
 				std::string d, n;
 				Scene::TexturePaths(P.mortar, d, n);
 				Scene::Remove(P.mortar);
@@ -1162,7 +1165,7 @@ namespace Brew
 		}
 
 		// A heap of powder: its middle at a_at (its base), a_r across, wearing its ingredient's own skin
-		void Heap(Ing& in, const Vec3& a_at, double a_r, bool a_paste)
+		void Heap(Ing& in, const Vec3& a_at, double a_r, bool a_paste, const Quat& a_tilt = Quat{})
 		{
 			if (in.powder < 0) {
 				return;
@@ -1171,7 +1174,7 @@ namespace Brew
 				Scene::Hide(in.powder, true);
 				return;
 			}
-			Scene::Place(in.powder, a_at, RotZ(Hash(static_cast<int>(&in - g_ings.data()), 3) * 6.0), static_cast<float>(a_r));
+			Scene::Place(in.powder, a_at, a_tilt * RotZ(Hash(static_cast<int>(&in - g_ings.data()), 3) * 6.0), static_cast<float>(a_r));
 			Scene::Stretch(in.powder, 1.0f, 1.0f, a_paste ? 0.28f : 0.5f);
 			Scene::Hide(in.powder, false);
 			auto& lk = Scene::LookOf(in.powder);
@@ -1253,7 +1256,7 @@ namespace Brew
 							Scene::Hide(in.whole, true);
 						}
 					}
-					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)), rg.Paste());
+					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)), rg.Paste(), T);
 				}
 			}
 			// ---- the ingredients: on the rack, carried, or done with
@@ -1337,7 +1340,7 @@ namespace Brew
 						Scene::Hide(in.powder, true);
 						if (in.pool >= 0) {
 							const double z = dh * (0.22 + 0.33 * full);
-							const double r = L::kDishR * (0.42 + 0.3 * (z / dh));
+							const double r = L::kDishR * (0.42 + 0.3 * (z / dh)) * (held ? 1.0 - 0.45 * Smooth(g_pourT) : 1.0);
 							Scene::Hide(in.pool, full < 0.02);
 							Scene::Place(in.pool, base + T.Rotate(Vec3{ 0, 0, z }), RotZ(g_clock * 0.2), 1.0f);
 							Scene::Stretch(in.pool, static_cast<float>(r), static_cast<float>(r), 1.0f);
@@ -1350,7 +1353,14 @@ namespace Brew
 						}
 					} else {
 						// on the bowl's floor, inside its sloping sides
-						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.2 }), L::kDishR * 0.55 * std::sqrt(full), g_flask->At(i).Paste());
+						// (tipped with the dish, sliding toward its lip as it pours)
+						Vec3 slide{};
+						if (held) {
+							const Vec3   to = MouthAt() - base;
+							const double ang = std::atan2(to.y, to.x);
+							slide = Vec3{ std::cos(ang), std::sin(ang), 0.0 } * (L::kDishR * 0.3 * Smooth(g_pourT));
+						}
+						Heap(in, base + T.Rotate(slide + Vec3{ 0, 0, dh * 0.2 }), L::kDishR * 0.55 * std::sqrt(full), g_flask->At(i).Paste(), T);
 					}
 				}
 			}
