@@ -3749,7 +3749,7 @@ namespace Brew
 				return;
 			}
 			auto*       dl = ImGui::GetBackgroundDrawList();
-			const float y = H - S(118);
+			const float y = S(28);  // (at the top, in the middle: easier to see)
 			const float tw = Measure(F.sans, h, 0.02f);
 			Shadow(dl, ImVec2(W * 0.5f - tw * 0.5f - S(30), y - S(8)), ImVec2(W * 0.5f + tw * 0.5f + S(30), y + F.sans->FontSize + S(8)), S(12), 0.55f);
 			TextC(dl, F.sans, W * 0.5f, y, kWhite, h, 0.02f, 0.8f);
