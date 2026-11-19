@@ -36,6 +36,12 @@ namespace Kit
 	const char* Name(Role a_role);
 	std::string Ours(Role a_role);  // Hearthbrew's own mesh for it
 
-	// The clutter set about the bench (a skull, a candlestick, a jug, a basket): the game's own, as many as are found
+	// The clutter set about the bench (only what the INI names)
 	const std::vector<std::string>& Decor();
+
+	// An ingredient's meshes to try, best first: the one kept in Hearthbrew.ini [Ingredients] (once one has shown), its
+	// own, then every other mesh in the load order carrying its name (a clutter item, a static, the plant it's picked
+	// from), for when its own has nothing the lab can draw
+	std::vector<std::string> IngredientMeshes(const std::string& a_name, const std::string& a_own);
+	void                     KeepIngredientMesh(const std::string& a_name, const std::string& a_path);
 }

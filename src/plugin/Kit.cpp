@@ -14,6 +14,12 @@ namespace Kit
 
 		std::array<Mesh, static_cast<int>(Role::Count)> g_mesh;
 		std::vector<std::string>                       g_decor;
+		struct Seen
+		{
+			std::string shown, key, file;  // the path, the form's name squeezed (letters only, lower case), its file name lowered
+			char        type;
+		};
+		std::vector<Seen> g_all;  // every mesh the game's things have, for an ingredient's
 
 		struct Form
 		{
@@ -88,6 +94,15 @@ namespace Kit
 			}
 			for (auto* f : dh->GetFormArray<RE::TESObjectLIGH>()) {
 				add(f, 'L');
+			}
+			for (auto* f : dh->GetFormArray<RE::IngredientItem>()) {
+				add(f, 'I');
+			}
+			for (auto* f : dh->GetFormArray<RE::TESFlora>()) {
+				add(f, 'P');  // (the plant an ingredient's picked from)
+			}
+			for (auto* f : dh->GetFormArray<RE::TESObjectTREE>()) {
+				add(f, 'P');
 			}
 			return out;
 		}
@@ -182,9 +197,61 @@ namespace Kit
 
 	const std::vector<std::string>& Decor() { return g_decor; }
 
+	namespace
+	{
+		std::string Squeeze(const std::string& a_s)
+		{
+			std::string o;
+			for (char c : a_s) {
+				if (std::isalpha(static_cast<unsigned char>(c))) {
+					o += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+				}
+			}
+			return o;
+		}
+	}
+
+	std::vector<std::string> IngredientMeshes(const std::string& a_name, const std::string& a_own)
+	{
+		std::vector<std::string> out;
+		std::set<std::string>    seen;
+		auto put = [&](const std::string& a_p) {
+			if (!a_p.empty() && seen.insert(Lower(a_p)).second) {
+				out.push_back(a_p);
+			}
+		};
+		char buf[512]{};
+		::GetPrivateProfileStringA("Ingredients", a_name.c_str(), "", buf, sizeof(buf), kIni);
+		put(buf);
+		put(a_own);
+		// others carrying its name: its own kind first (an ingredient's or an item's mesh), then statics, then the plant
+		const auto key = Squeeze(a_name);
+		if (key.size() < 3) {
+			return out;
+		}
+		for (const char want : { 'I', 'M', 'S', 'P' }) {
+			for (const auto& f : g_all) {
+				if (f.type == want && (f.key == key || Squeeze(f.file).find(key) != std::string::npos)) {
+					put(f.shown);
+				}
+			}
+		}
+		return out;
+	}
+
+	void KeepIngredientMesh(const std::string& a_name, const std::string& a_path)
+	{
+		::WritePrivateProfileStringA("Ingredients", a_name.c_str(), a_path.c_str(), kIni);
+		spdlog::info("Lab: the {} is drawn from {} (kept in [Ingredients])", a_name, a_path);
+	}
+
 	void Resolve()
 	{
 		const auto forms = Gather();
+		g_all.clear();
+		for (const auto& f : forms) {
+			g_all.push_back({ f.shown, Squeeze(f.name), f.file, f.type });
+		}
 		spdlog::info("Lab: looking through {} meshes for the lab's things", forms.size());
 		for (int k = 0; k < static_cast<int>(Role::Count); ++k) {
 			const auto  role = static_cast<Role>(k);

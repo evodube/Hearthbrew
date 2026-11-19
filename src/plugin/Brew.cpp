@@ -111,8 +111,11 @@ namespace Brew
 			Scene::Id           whole = -1;   // its own mesh
 			Scene::Id           powder = -1;  // its powder (in the mortar, then in its dish)
 			Scene::Id           pool = -1;    // a liquid's pool, in its dish
-			Scene::Id           standIn = -1;  // shown in place of its own mesh, if that never shows
-			double              waited = 0.0;  // how long its own mesh has taken to show
+			Scene::Id           standIn = -1;  // shown in place of its own mesh, if none ever shows
+			double              waited = 0.0;  // how long the mesh being tried has taken to show
+			std::vector<std::string> meshes;   // the meshes to try, best first (Kit::IngredientMeshes)
+			int                 tried = 0;     // the one being tried
+			bool                kept = false;  // it showed (and was kept in the INI)
 			Potions::Prep       prep = Potions::Prep::Grind;
 			float               colour[3]{ 0.8f, 0.6f, 0.25f };
 			bool                powderKnown = false;
@@ -545,8 +548,18 @@ namespace Brew
 			}
 			// the ingredients, on the rack, and their powders
 			for (auto& in : g_ings) {
-				in.whole = in.model.empty() ? -1 : Scene::Add(in.model);
-				Swaps(in.whole, in.form);
+				in.meshes = Kit::IngredientMeshes(in.name, in.model);
+				in.tried = 0;
+				in.whole = -1;
+				while (in.whole < 0 && in.tried < static_cast<int>(in.meshes.size())) {
+					in.whole = Scene::Add(in.meshes[in.tried]);
+					if (in.whole < 0) {
+						++in.tried;
+					}
+				}
+				if (in.whole >= 0 && in.meshes[in.tried] == in.model) {
+					Swaps(in.whole, in.form);  // (its own mesh only: another's would be wrongly dressed)
+				}
 				in.powder = Ours("Powder");
 				Scene::Hide(in.powder, true);
 				if (in.Liquid()) {
@@ -1248,11 +1261,26 @@ namespace Brew
 					// the lab doesn't have): then a stand-in
 					if (in.standIn < 0 && (in.whole < 0 || !LieOf(in.whole, lie) || Scene::Drawn(in.whole) == 0)) {
 						in.waited += 1.0 / 60.0;
-						if (in.whole < 0 || in.waited > 1.5) {
-							spdlog::warn("Lab: the {}'s own mesh ({}) didn't show: a stand-in is used", in.name, in.model.empty() ? "none" : in.model);
+						if (in.whole < 0 || in.waited > 1.2) {
+							// that mesh has nothing the lab can draw: the next that carries its name
+							if (in.whole >= 0) {
+								spdlog::info("Lab: the {}: {} shows nothing, trying the next", in.name, in.meshes[in.tried]);
+							}
 							Scene::Remove(in.whole);
 							in.whole = -1;
-							in.standIn = Ours("Powder");
+							in.waited = 0.0;
+							while (in.whole < 0 && ++in.tried < static_cast<int>(in.meshes.size())) {
+								in.whole = Scene::Add(in.meshes[in.tried]);
+							}
+							if (in.whole < 0) {
+								spdlog::warn("Lab: none of the {}'s {} meshes showed: a stand-in is used", in.name, in.meshes.size());
+								in.standIn = Ours("Powder");
+							}
+						}
+					} else if (in.standIn < 0 && !in.kept && in.whole >= 0 && in.tried < static_cast<int>(in.meshes.size())) {
+						in.kept = true;
+						if (in.meshes[in.tried] != in.model) {
+							Kit::KeepIngredientMesh(in.name, in.meshes[in.tried]);
 						}
 					}
 					if (in.standIn >= 0) {
