@@ -462,7 +462,13 @@ def textures():
     tex_noise("stone", (512, 512), [(0, (96, 92, 86)), (0.5, (142, 136, 126)), (1, (186, 180, 168))], 3, 2.5, 30)
     tex_noise("iron", (512, 512), [(0, (38, 36, 34)), (0.6, (66, 63, 60)), (1, (92, 88, 84))], 4, 1.5, 120)
     tex_noise("brass", (512, 512), [(0, (118, 86, 34)), (0.5, (172, 132, 58)), (1, (214, 176, 96))], 5, 1.0, 200)
-    tex_noise("copper", (512, 512), [(0, (104, 50, 30)), (0.4, (160, 84, 50)), (0.8, (196, 116, 72)), (1, (90, 120, 96))], 6, 1.0, 180)
+    # aged copper: dark and dull, with verdigris in the hollows
+    n = fbm((512, 512), 6, 4, 6)
+    pat = fbm((512, 512), 5, 8, 66)
+    rgb = colorize(n, [(0, (70, 36, 22)), (0.5, (118, 64, 38)), (1, (150, 88, 54))])
+    green = np.clip((pat - 0.62) / 0.2, 0, 1)[..., None]
+    rgb = rgb * (1 - green * 0.75) + np.array([78, 116, 92]) * green * 0.75
+    save_tex("copper", rgb, n * 0.6 + pat * 0.4, 1.4, 70)
     tex_noise("glass", (256, 256), [(0, (200, 214, 214)), (1, (232, 242, 240))], 7, 0.2, 255, 3)
     tex_noise("water", (256, 256), [(0, (180, 196, 200)), (1, (220, 232, 236))], 8, 0.6, 255, 4)
     tex_noise("powder", (256, 256), [(0, (170, 160, 140)), (1, (226, 218, 200))], 9, 3.0, 10, 6, 16)
@@ -600,13 +606,17 @@ def lab():
     # the alembic: a copper head on the neck, its pipe running down to the spout (made where it stands)
     head, pipe = Mesh(), Mesh()
     nt, ht = L["kNeckTop"], L["kHeadTop"]
-    head.lathe([(nr + 0.35, nt - 0.6), (nr + 0.6, nt), (2.2, nt + 1.2), (2.1, ht - 1.1), (1.2, ht - 0.2), (0.0, ht)], 36, center=(bx, by, 0))
+    # the still-head: a collar over the neck, a wide shoulder, an onion dome and a knob on top
+    head.lathe([(nr + 0.3, nt - 0.7), (nr + 0.55, nt - 0.7), (nr + 0.55, nt - 0.1), (1.9, nt + 0.15), (2.45, nt + 0.6), (2.5, nt + 1.0),
+                (2.2, nt + 1.5), (1.5, ht - 1.0), (0.75, ht - 0.45), (0.35, ht - 0.25), (0.35, ht - 0.05), (0.5, ht + 0.1), (0.3, ht + 0.4), (0.0, ht + 0.45)],
+               36, center=(bx, by, 0))
     sx, sy, sz = L["kSpoutX"], L["kSpoutY"], L["kSpoutZ"]
     pts = [(bx + 1.9, by, ht - 1.4), (bx + 4.5, by, ht - 2.4), (sx - 1.5, sy, sz + 1.2), (sx, sy, sz + 0.1)]
     for a, b in zip(pts, pts[1:]):
         pipe.cylinder(a, b, 0.32, 12)
     pipe.cylinder((sx, sy, sz + 0.4), (sx, sy, sz - 0.3), 0.26, 12)  # the spout's lip, pointing down
-    nif("Alembic", [("Head", head, "copper", BRASS_S), ("Pipe", pipe, "copper", BRASS_S)])
+    COPPER_S = (0.7, 35)
+    nif("Alembic", [("Head", head, "copper", COPPER_S), ("Pipe", pipe, "copper", COPPER_S)])
 
     # a vial, for a potion with no mesh of its own: glass, its base at the origin; and its cork
     vial, cork = Mesh(), Mesh()

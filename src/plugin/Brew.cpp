@@ -116,7 +116,7 @@ namespace Brew
 			Potions::Prep       prep = Potions::Prep::Grind;
 			float               colour[3]{ 0.8f, 0.6f, 0.25f };
 			bool                powderKnown = false;
-			float               powder[3]{ 0.86f, 0.82f, 0.72f };
+			float               dust[3]{ 0.86f, 0.82f, 0.72f };  // the colour it grinds to
 			bool Grinds() const { return prep == Potions::Prep::Grind; }
 			bool Liquid() const { return prep == Potions::Prep::Liquid; }
 			enum class At
@@ -645,7 +645,7 @@ namespace Brew
 				i.prep = in.prep;
 				std::memcpy(i.colour, in.colour, sizeof(i.colour));
 				i.powderKnown = in.powderKnown;
-				std::memcpy(i.powder, in.powder, sizeof(i.powder));
+				std::memcpy(i.dust, in.powder, sizeof(i.dust));
 				g_ings.push_back(std::move(i));
 				hard.push_back(in.hardness);
 			}
@@ -746,7 +746,7 @@ namespace Brew
 		void AlembicRest(Quat& a_q, Vec3& a_t)
 		{
 			const Quat   side = RotX(kPi * 0.5);
-			const Vec3   headLow{ L::kFlaskX, L::kFlaskY - 2.2, (L::kNeckTop + L::kHeadTop) * 0.5 };  // its head's side that'll be down
+			const Vec3   headLow{ L::kFlaskX, L::kFlaskY - 2.5, L::kNeckTop + 1.0 };  // its head's side that'll be down
 			const Vec3   spoutLow{ L::kSpoutX, L::kSpoutY - 0.32, L::kSpoutZ };                         // and its pipe's end
 			const Vec3   h = side.Rotate(headLow), sp = side.Rotate(spoutLow);
 			const double tip = std::atan2(sp.z - h.z, sp.x - h.x);  // tipped about y so the pipe's end comes down too
@@ -881,7 +881,7 @@ namespace Brew
 						in.dish = d;
 						in.left = kDishFull;
 						const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
-						const float dust[4] = { in.powder[0], in.powder[1], in.powder[2], 1.0f };
+						const float dust[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
 						Spray(DishAt(d) + Vec3{ 0, 0, 2.5 }, in.Liquid() ? 10 : 24, in.Liquid() ? col : dust, 0.8, -1.0, in.Liquid() ? 0.12f : 0.08f, 0.9);
 						Audio::Take(in.Liquid() ? "plop_" : "pour_", 0.7f);
 						if (in.Liquid()) {
@@ -913,7 +913,7 @@ namespace Brew
 					in.at = Ing::At::Dish;
 					in.dish = g_overDish;
 					in.left = kDishFull;
-					const float col[4] = { in.powder[0], in.powder[1], in.powder[2], 1.0f };
+					const float col[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
 					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 24, col, 1.0, -1.0, 0.08f, 0.9);
 					Audio::Take("pour_", 0.7f);
 					g_inMortar = -1;
@@ -989,7 +989,7 @@ namespace Brew
 							g_travel = 0.0;
 							Audio::Take("grind_", static_cast<float>(0.45 + 0.4 * Clamp(moved / (dt * 20.0 + 1e-6), 0.0, 1.0)));
 							if (r2.ground > 0.2) {
-								const auto& pw = g_ings[g_inMortar].powder;
+								const auto& pw = g_ings[g_inMortar].dust;
 								const float col[4] = { pw[0], pw[1], pw[2], 0.9f };
 								Spray(g_pestleTip + Vec3{ 0, 0, 0.3 }, 2, col, 0.6, 1.0, 0.05f, FloorZ());
 							}
@@ -1061,7 +1061,7 @@ namespace Brew
 					if (g_flask->Pour(i, amt)) {
 						g_ings[i].left -= amt;
 						const auto& in = g_ings[i];
-						const float* c3 = in.Liquid() ? in.colour : in.powder;
+						const float* c3 = in.Liquid() ? in.colour : in.dust;
 						const float  col[4] = { c3[0], c3[1], c3[2], 1.0f };
 						Spray(g_carry + Vec3{ (MouthAt().x - g_carry.x) * 0.3, (MouthAt().y - g_carry.y) * 0.3, -0.6 }, 3, col, 0.4, -2.0, in.Liquid() ? 0.1f : 0.06f, MouthAt().z - 1.0);
 						if (g_clock > g_pourSound) {
@@ -1160,7 +1160,7 @@ namespace Brew
 			if (in.powderKnown) {
 				// the colour it grinds to (garlic ivory), on the powder's own grainy texture
 				lk.skin = nullptr;
-				lk.lift[0] = in.powder[0], lk.lift[1] = in.powder[1], lk.lift[2] = in.powder[2], lk.lift[3] = a_paste ? 0.75f : 0.88f;
+				lk.lift[0] = in.dust[0], lk.lift[1] = in.dust[1], lk.lift[2] = in.dust[2], lk.lift[3] = a_paste ? 0.75f : 0.88f;
 			} else {
 				if (auto* sk = in.whole >= 0 ? Scene::Skin(in.whole) : nullptr) {
 					lk.skin = sk;  // its own colour, ground fine
@@ -1244,7 +1244,9 @@ namespace Brew
 				if (in.at == Ing::At::Rack || in.at == Ing::At::Held) {
 					const Vec3 at = in.at == Ing::At::Held ? g_carry : RackAt(i);
 					Lie        lie;
-					if (in.standIn < 0 && (in.whole < 0 || !LieOf(in.whole, lie))) {
+					// its own mesh, unless it can't be measured or nothing of it is drawn (a flower drawn by a shader
+					// the lab doesn't have): then a stand-in
+					if (in.standIn < 0 && (in.whole < 0 || !LieOf(in.whole, lie) || Scene::Drawn(in.whole) == 0)) {
 						in.waited += 1.0 / 60.0;
 						if (in.whole < 0 || in.waited > 1.5) {
 							spdlog::warn("Lab: the {}'s own mesh ({}) didn't show: a stand-in is used", in.name, in.model.empty() ? "none" : in.model);
@@ -1359,12 +1361,12 @@ namespace Brew
 				mix = g_flask->Count() ? mix / g_flask->Count() : 0.0;
 				const double k = Clamp(mix * (0.35 + 0.65 * g_flask->Steeped()), 0.0, 1.0);
 				auto&        lk = Scene::LookOf(P.liquid);
-				const float  water[3] = { 0.62f, 0.72f, 0.76f };
+				const float  water[3] = { 0.42f, 0.52f, 0.56f };  // (clear water: dark, mostly the glass's)
 				for (int c = 0; c < 3; ++c) {
 					lk.lift[c] = static_cast<float>(water[c] + (g_brew.colour[c] - water[c]) * k);
 				}
 				lk.lift[3] = 0.9f;
-				lk.alpha = static_cast<float>(0.55 + 0.35 * k);
+				lk.alpha = static_cast<float>(0.28 + 0.55 * k);
 				lk.shadow = false;
 				lk.unshadowed = true;
 				lk.occludes = false;

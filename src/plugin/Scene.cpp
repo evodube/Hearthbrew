@@ -37,7 +37,8 @@ namespace Scene
 			// One part of a mesh split by its pieces (1 the bowl, 2 the pestle; 0 the whole): our own index buffers
 			// for each shape, holding only that part's triangles
 			int part = 0;
-			int partState = 0;  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
+			int partState = 0;
+			int drawn = 0;  // how many of its parts went to be drawn last frame  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
 			std::vector<std::tuple<int, ::ID3D11Buffer*, std::uint32_t>> partIb;  // shape index, its buffer, its index count
 		};
 
@@ -261,7 +262,7 @@ namespace Scene
 			RE::BSVisit::TraverseScenegraphGeometries(a_p.node.get(), [&](RE::BSGeometry* a_geo) {
 				++index;
 				Buffers bufs;
-				if (!BuffersOf(a_geo, bufs)) {
+				if (!BuffersOf(a_geo, bufs) || !Visible(a_geo, a_p.node.get())) {
 					return RE::BSVisit::BSVisitControl::kContinue;
 				}
 				const auto id = (reinterpret_cast<std::uint64_t>(bufs.vb) ^ (static_cast<std::uint64_t>(bufs.vertexCount) << 48) ^ (bufs.desc * 0x9E3779B97F4A7C15ull)) + 0x5157;
@@ -498,8 +499,8 @@ namespace Scene
 				++index;
 				auto* tri = a_geo ? a_geo->AsTriShape() : nullptr;
 				auto* rd = a_geo ? a_geo->GetGeometryRuntimeData().rendererData : nullptr;
-				if (LeftOut(a_p, a_geo)) {
-					return RE::BSVisit::BSVisitControl::kContinue;
+				if (LeftOut(a_p, a_geo) || !Visible(a_geo, a_p.node.get())) {
+					return RE::BSVisit::BSVisitControl::kContinue;  // (nor anything hidden: a marker's size isn't the thing's)
 				}
 				++shapes;
 				if (a_p.tries == 0 && a_geo && a_geo->GetRTTI()) {
@@ -916,6 +917,8 @@ namespace Scene
 
 	int PartState(Id a_id) { return Valid(a_id) ? g_props[a_id].partState : 2; }
 
+	int Drawn(Id a_id) { return Valid(a_id) ? g_props[a_id].drawn : 0; }
+
 	std::vector<std::string> ShapeNames(Id a_id)
 	{
 		std::vector<std::string> out;
@@ -1125,6 +1128,7 @@ namespace Scene
 			if (!p.used || !p.placed || p.hidden || !p.node) {
 				continue;
 			}
+			p.drawn = 0;
 			TryBounds(p);
 			if (p.part != 0 && !p.measured) {
 				continue;  // (split, but not yet)
@@ -1283,6 +1287,7 @@ namespace Scene
 					it.shadow = false;
 				}
 				f.items.push_back(std::move(it));
+				++p.drawn;
 				return RE::BSVisit::BSVisitControl::kContinue;
 			});
 		}
