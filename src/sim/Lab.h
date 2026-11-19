@@ -63,32 +63,41 @@ namespace hb
 		constexpr double kPasteX = -20.5, kPasteY = -5.6, kPasteK = 1.0;
 
 		// the dishes the powders wait in, along the front
-		constexpr double kDishY = -12.0, kDishX0 = 0.0, kDishStep = 5.6, kDishR = 2.4;
+		constexpr double kDishY = -12.0, kDishX0 = -1.0, kDishStep = 5.6, kDishR = 2.4;
 
-		// the brazier under the flask: its pan of coals rides up and down a notched post behind it (kPanLow .. kPanHigh:
-		// the pan's bottom), the coals' surface kCoalZ above the pan's bottom
-		constexpr double kBurnerX = 8.0, kBurnerY = 6.0, kFlameZ = 4.2;
-		constexpr double kPanR = 2.0, kPanLow = 2.1, kPanHigh = 4.5, kCoalZ = 0.7;  // (the grate inside the burner pot's cage)
-		constexpr double kHandleDeg = 208.0;  // the pan's handle: round from +x, between the stand's legs
-		constexpr double kPostX = kBurnerX, kPostY = kBurnerY + 5.0;
-		// the charcoal waiting in a dish, the bellows (its nozzle's end, pointing at the pan), the candle and its taper
+		// The distiller is the game's own (meshes\Furniture\AlchemyWorkbench.nif: its burner, the flask on the burner's
+		// cage, the bulb on its stand, the hose and the retort on its dish), at kAppScale of its size, stood on a wooden
+		// plinth kPlinthH high (so a vial fits under the retort's beak). Its mesh space (x, y, z) is here at
+		// (kAppX, kAppY, kAppZ) + (x, y, z) * kAppScale; the places below are the mesh's, worked out the same way.
+		constexpr double kAppScale = 0.4, kPlinthH = 5.0;
+		constexpr double kAppX = 24.0 - 25.0 * kAppScale, kAppY = 4.0 - 95.0 * kAppScale, kAppZ = kPlinthH - 65.9 * kAppScale;
+		// the burner (its middle, its pot's top where the coals lie inside its cage)
+		constexpr double kBurnerX = kAppX + 7.85 * kAppScale, kBurnerY = kAppY + 111.95 * kAppScale, kFlameZ = kAppZ + 92.0 * kAppScale;
+		constexpr double kPanR = 1.25, kPanLow = kFlameZ - 0.2, kPanHigh = kPanLow, kCoalZ = 0.3;  // (the coals, inside the cage)
+		constexpr double kHandleDeg = 270.0;  // (the burner's air vent: a slide on the front of its pot, kDamperZ up)
+		constexpr double kDamperZ = kAppZ + 76.0 * kAppScale;
+		constexpr double kPostX = kBurnerX, kPostY = kBurnerY + 5.0;  // (unused)
+		// the charcoal waiting in a dish, the bellows (its nozzle's end, pointing at the burner), the candle and its taper
 		constexpr double kCoalsX = 1.0, kCoalsY = -1.5;
-		constexpr double kBellowsX = 10.2, kBellowsY = 2.6;
+		constexpr double kBellowsX = 11.6, kBellowsY = 10.0;
 		constexpr double kCandleX = -4.0, kCandleY = -0.5, kCandleH = 4.0;  // (beside the charcoal; ours this high)
 		constexpr double kCandleStickH = 7.5;  // the game's silver candlestick, this high
 		constexpr double kTaperX = -9.3, kTaperY = -5.2;
-		constexpr double kFlaskX = kBurnerX, kFlaskY = kBurnerY, kFlaskZ = 6.0;  // its bottom, on the stand
-		constexpr double kBulbR = 4.0, kBulbZ = kFlaskZ + 4.0;                   // the round bulb's middle
-		constexpr double kNeckR = 1.1, kNeckTop = kFlaskZ + 10.5;
-		constexpr double kLiquidZ = kFlaskZ + 3.2;                               // the water's surface
+		// the flask on the burner: its top (where it's poured into, and stoppered), the water in it
+		constexpr double kFlaskX = kAppX + 6.53 * kAppScale, kFlaskY = kAppY + 112.45 * kAppScale, kFlaskZ = kAppZ + 97.7 * kAppScale;  // its bottom
+		constexpr double kBulbR = 2.8, kBulbZ = kAppZ + 104.5 * kAppScale;
+		constexpr double kNeckR = 0.8, kNeckTop = kAppZ + 112.4 * kAppScale;
+		constexpr double kLiquidZ = kAppZ + 107.0 * kAppScale;  // the water's surface
 
-		// the alembic's head on the neck, its pipe down to the spout, and the slop dish under the spout
-		constexpr double kHeadTop = kNeckTop + 3.0;
-		constexpr double kSpoutX = 21.0, kSpoutY = kBurnerY, kSpoutZ = 9.6;
-		constexpr double kSlopR = 3.2;
+		// the stopper's top, the retort's beak (the spout), the slop dish under it
+		constexpr double kHeadTop = kNeckTop + 1.0;
+		constexpr double kSpoutX = kAppX + 9.0 * kAppScale, kSpoutY = kAppY + 65.9 * kAppScale, kSpoutZ = kAppZ + 70.4 * kAppScale + 0.4;
+		constexpr double kSlopR = 1.8;
+		// the retort's liquid (the distillate gathering): its bottom and top
+		constexpr double kRetortLo = kAppZ + 67.4 * kAppScale, kRetortHi = kAppZ + 76.3 * kAppScale;
 
 		// the vial: under the spout, or standing aside in front
-		constexpr double kVialAsideX = kSpoutX, kVialAsideY = -7.0;
+		constexpr double kVialAsideX = 22.5, kVialAsideY = -11.5;
 		constexpr double kVialH = 5.0;
 	}
 

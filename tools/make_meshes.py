@@ -633,6 +633,22 @@ def lab():
             wax.ellipsoid((cx + r * math.cos(a), cy + r * math.sin(a), top - 0.2 - ln * 0.5), 0.12, 0.12, ln * 0.5, 8, 6)
         wick.cylinder((cx, cy, top - 0.25), (cx, cy, top + 0.05), 0.04, 6)
     nif("Burner", [("Stick", stick, "iron", IRON_S), ("Candles", wax, "wax", (0.4, 30)), ("Wick", wick, "soot", MATTE_S)])
+    # the wooden plinth the game's distiller stands on (so a vial fits under the retort's beak): made where it stands, a
+    # step at its front right for the retort's dish and the beak's little stand; and the burner's air vent, a brass slide
+    # with a knob (its middle at the origin, facing -y)
+    ph = L["kPlinthH"]
+    sc, ax, ay = L["kAppScale"], L["kAppX"], L["kAppY"]
+    X = lambda x: ax + x * sc
+    Y = lambda y: ay + y * sc
+    plinth = Mesh()
+    plinth.box(X(-4.5), X(50.5), Y(73.5), Y(124.5), 0.0, ph, uscale=8.0)
+    plinth.box(X(15.0), X(50.5), Y(66.8), Y(73.5), 0.0, ph, uscale=8.0)
+    nif("Plinth", [("Plinth", plinth, "pestlewood", WOOD_S)])
+    damper = Mesh()
+    damper.box(-0.7, 0.7, -0.08, 0.0, -0.3, 0.3, uscale=1.0)
+    damper.cylinder((0, 0, 0), (0, -0.35, 0), 0.16, 10)
+    nif("Damper", [("Slide", damper, "brass", BRASS_S)])
+
     # the taper: a long thin spill of waxed straw, lying along x, its end to light at x = 5
     taper = Mesh()
     taper.cylinder((0, 0, 0), (5.0, 0, 0), 0.1, 8, urep=4.0)
