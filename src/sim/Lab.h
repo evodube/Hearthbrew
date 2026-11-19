@@ -49,20 +49,21 @@ namespace hb
 
 		// the mortar (its bowl's inside: radius, floor, rim) and the pestle
 		constexpr double kMortarX = -14.0, kMortarY = -2.0;
-		constexpr double kMortarR = 4.2, kMortarIn = 3.0, kMortarFloor = 1.0, kMortarRim = 3.6;
-		constexpr double kPestleLen = 7.0;
+		constexpr double kMortarR = 3.4, kMortarIn = 2.4, kMortarFloor = 0.8, kMortarRim = 2.9;  // (both mortars this size)
+		constexpr double kPestleLen = 5.6;
 
 		// the juicing bowl (berries crushed with a pestle of its own), at the front on the left
 		constexpr double kJuicerX = -19.0, kJuicerY = -13.0, kJuicerR = 3.2;
 
-		// the cutting board (what's chopped: mushrooms, hearts, flesh) and its knife laid behind it, front left of middle
-		constexpr double kBoardX = -11.6, kBoardY = -12.6, kBoardW = 6.6, kBoardD = 4.2, kBoardH = 0.4;
-		constexpr double kKnifeX = -12.0, kKnifeY = -8.6, kKnifeLen = 6.4;
-		// the second mortar (ours, smaller), where what's chopped is mashed to a paste: back left
-		constexpr double kPasteX = -19.5, kPasteY = 7.0, kPasteK = 0.8;
+		// the cutting board (what's chopped: mushrooms, hearts, flesh; its handle at +x) and its knife laid behind it,
+		// front left of the dishes
+		constexpr double kBoardX = -10.0, kBoardY = -12.6, kBoardW = 11.0, kBoardD = 6.4, kBoardH = 0.45;
+		constexpr double kKnifeX = -10.5, kKnifeY = -8.0, kKnifeLen = 6.4;
+		// the second mortar (the same as the first), where what's chopped is mashed to a paste: beside the board, left
+		constexpr double kPasteX = -20.5, kPasteY = -5.6, kPasteK = 1.0;
 
 		// the dishes the powders wait in, along the front
-		constexpr double kDishY = -12.0, kDishX0 = -5.0, kDishStep = 5.6, kDishR = 2.4;
+		constexpr double kDishY = -12.0, kDishX0 = 0.0, kDishStep = 5.6, kDishR = 2.4;
 
 		// the brazier under the flask: its pan of coals rides up and down a notched post behind it (kPanLow .. kPanHigh:
 		// the pan's bottom), the coals' surface kCoalZ above the pan's bottom

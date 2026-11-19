@@ -536,12 +536,12 @@ def lab():
     prof[-1] = (0.0, fl)
     mortar.lathe(prof, 56, urep=3.0, vrep=1.5)
     nif("Mortar", [("Mortar", mortar, "granite", (0.35, 28))])
-    # a turned wooden pestle: a rounded grinding end, a waist, a long handle with a bead and a knob
+    # a stone pestle: a rounded grinding end, a waist, a long handle with a bead and a knob
     pestle = Mesh()
     pl = L["kPestleLen"]
     pestle.lathe([(0.0, 0.0), (0.45, 0.03), (0.78, 0.18), (0.95, 0.5), (0.98, 0.85), (0.82, 1.35), (0.55, pl * 0.3), (0.42, pl * 0.5),
                   (0.4, pl * 0.78), (0.5, pl * 0.84), (0.42, pl * 0.89), (0.46, pl * 0.95), (0.3, pl * 0.995), (0.0, pl)], 36, vrep=2.0)
-    nif("Pestle", [("Pestle", pestle, "pestlewood", (0.3, 22))])
+    nif("Pestle", [("Pestle", pestle, "granite", (0.35, 28))])  # (the same stone as its mortar)
 
     # a heap of powder (the DLL scales it, and dresses it in its ingredient's own skin)
     # a mound of powder: a heap with a peak and a rough, granular face, unit radius and height (the DLL scales it and
