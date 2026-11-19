@@ -84,6 +84,7 @@ namespace Config
 			put("Sounds", name.c_str(), f(lv));
 		}
 		put("Play", "Hints", v.hints ? "1" : "0");
+		put("Play", "TempMeter", v.tempMeter ? "1" : "0");
 		put("Play", "Tips", v.tips ? "1" : "0");
 		put("Play", "ControllerButtons", v.padStyle == 1 ? "PlayStation" : "Xbox");
 		put("Debug", "Overlay", v.debugOverlay ? "1" : "0");
@@ -130,6 +131,7 @@ namespace Config
 			}
 		}
 		v.hints = Bool("Play", "Hints", v.hints);
+		v.tempMeter = Bool("Play", "TempMeter", v.tempMeter);
 		v.tips = Bool("Play", "Tips", v.tips);
 		{
 			const auto pad = Str("Play", "ControllerButtons", "Xbox");

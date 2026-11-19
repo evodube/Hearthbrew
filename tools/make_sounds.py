@@ -9,6 +9,7 @@ OpenGameArt, CC0), done.wav and the menu sounds (ui_*) come from Hearthcooking.
   plop_N      powder landing in the water                          drip_N    a drop off the spout
   clink_N     glass or stone set down                              knob_N    the burner's knob turning
   cork        the vial stoppered                                   fizzle    a Failed brew
+  squish_N    berries squeezed
   loop_flame / loop_simmer   seamless loops the DLL fades in and out
 """
 import math
@@ -151,6 +152,18 @@ def knobs():
         write(f"knob_{i}", norm(out, 0.45))
 
 
+def squishes():
+    for i in range(4):
+        sec = 0.32
+        n = int(sec * SR)
+        body = biquad(noise(sec), "lowpass", 700 + 300 * rng.random()) * env(n, 0.02, 0.09)
+        out = body * 0.8
+        for c in range(4 + i):
+            pop = chirp(900 + 900 * rng.random(), 300 + 200 * rng.random(), 0.03, 0.008)
+            mixat(out, pop * (0.3 + 0.4 * rng.random()), 0.02 + rng.random() * 0.2)
+        write(f"squish_{i}", norm(out, 0.5))
+
+
 def corks():
     sec = 0.25
     n = int(sec * SR)
@@ -187,6 +200,7 @@ def main():
     drops()
     clinks()
     knobs()
+    squishes()
     corks()
     loops()
 

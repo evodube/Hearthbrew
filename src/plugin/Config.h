@@ -11,10 +11,10 @@ namespace Config
 {
 	// the sounds that can be turned up or down one by one: their names (a file's name without its take number) and
 	// what the settings page calls them
-	inline constexpr const char* kSoundNames[] = { "grind", "pour", "clink", "drip", "knob", "cork", "plop", "egg", "loop_flame", "loop_simmer",
+	inline constexpr const char* kSoundNames[] = { "grind", "pour", "clink", "drip", "knob", "cork", "plop", "egg", "squish", "loop_flame", "loop_simmer",
 		"loop_boil", "done", "fizzle" };
 	inline constexpr const char* kSoundLabels[] = { "Pestle in the mortar", "Pouring powder", "Glass and stone set down", "Drops off the spout",
-		"The burner's knob", "The cork", "Powder into the water", "An egg cracking", "The burner's flame", "Simmering", "Boiling", "Done chime", "Failed brew" };
+		"The burner's knob", "The cork", "Powder into the water", "An egg cracking", "Berries squeezed", "The burner's flame", "Simmering", "Boiling", "Done chime", "Failed brew" };
 
 	struct Values
 	{
@@ -40,6 +40,7 @@ namespace Config
 		// each sound on its own (by its file's name, without the take number): 1 as it is, 0 off, up to 2
 		std::map<std::string, float> soundLevels;
 		bool  hints = true;         // the line at the bottom saying what to do next
+		bool  tempMeter = true;     // the flask's temperature gauge beside it
 		bool  tips = true;          // a short tip the first time each step comes up
 		int   padStyle = 0;         // the controller's button names: 0 Xbox, 1 PlayStation
 

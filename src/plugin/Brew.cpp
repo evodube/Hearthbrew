@@ -101,7 +101,8 @@ namespace Brew
 			Mortar,      // carried to a dish, to tip the powder out
 			Dish,        // carried over the flask, pouring
 			Knob,        // the burner's knob, turned
-			Vial         // slid under the spout or away
+			Vial,        // slid under the spout or away
+			Squeeze      // berries squeezed in their dish
 		};
 
 		struct Ing
@@ -127,7 +128,9 @@ namespace Brew
 			bool                powderKnown = false;
 			float               dust[3]{ 0.86f, 0.82f, 0.72f };  // the colour it grinds to
 			bool Grinds() const { return prep == Potions::Prep::Grind; }
-			bool Liquid() const { return prep == Potions::Prep::Liquid; }
+			bool Liquid() const { return prep == Potions::Prep::Liquid || prep == Potions::Prep::Juice; }  // (poured as a liquid)
+			bool Juice() const { return prep == Potions::Prep::Juice; }
+			double squeezed = 0.0;  // berries: how much of their juice is out (0..1)
 			enum class At
 			{
 				Rack,
@@ -885,9 +888,14 @@ namespace Brew
 				g_hold = Hold::Pestle;
 				return;
 			}
-			// a dish with powder in it
+			// a dish with powder in it (or berries still to squeeze)
 			if (const int d = DishUnder(mx, my); d >= 0) {
 				const int i = IngInDish(d);
+				if (i >= 0 && g_ings[i].Juice() && g_ings[i].squeezed < 0.98) {
+					g_hold = Hold::Squeeze;
+					g_held = d;
+					return;
+				}
 				if (i >= 0 && g_ings[i].left > 0.02) {
 					if (g_flask->HeadOn()) {
 						Toast("Lift the alembic's head off to pour");
@@ -937,7 +945,12 @@ namespace Brew
 						in.left = kDishFull;
 						const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
 						const float dust[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
-						if (in.egg) {
+						if (in.Juice()) {
+							// in the dish whole, to be squeezed: the juice comes as they're pressed
+							in.left = 0.0;
+							in.squeezed = 0.0;
+							Audio::Take("squish_", 0.4f);
+						} else if (in.egg) {
 							// cracked on the rim: its own mesh, twice, each half cut at the middle
 							in.crackT = 0.0;
 							const auto& m = in.tried < static_cast<int>(in.meshes.size()) ? in.meshes[in.tried] : in.model;
@@ -1143,6 +1156,25 @@ namespace Brew
 								Audio::Take("plop_", 0.25f);
 							}
 						}
+					}
+				}
+			}
+			// berries squeezed while the button's held on their dish
+			if (g_hold == Hold::Squeeze && g_held >= 0) {
+				if (const int i = IngInDish(g_held); i >= 0 && g_ings[i].Juice()) {
+					auto& in = g_ings[i];
+					in.squeezed = (std::min)(1.0, in.squeezed + dt * 0.45);
+					in.left = kDishFull * in.squeezed;
+					if (g_clock > g_pourSound) {
+						g_pourSound = g_clock + 0.35;
+						Audio::Take("squish_", 0.55f, 0.1f);
+						const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
+						Spray(DishAt(g_held) + Vec3{ 0, 0, 1.4 }, 4, col, 1.6, 2.5, 0.09f, 0.8);
+					}
+					if (in.squeezed >= 1.0) {
+						g_hold = Hold::None;
+						g_held = -1;
+						Toast(fmt::format("The {} are squeezed dry", in.name));
 					}
 				}
 			}
@@ -1440,7 +1472,7 @@ namespace Brew
 					Scene::Hide(in.powder, true);
 				} else {
 					Scene::Hide(in.standIn, true);
-					if (in.at == Ing::At::Dish && !in.ready) {
+					if (in.at == Ing::At::Dish && !in.ready && !in.Juice()) {
 						Scene::Hide(in.whole, true);
 					}
 				}
@@ -1471,6 +1503,14 @@ namespace Brew
 					auto&        in = g_ings[i];
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
 					const double dh = DishHeight(id);
+					if (in.Juice() && in.squeezed < 0.97 && in.whole >= 0) {
+						// the berries in the dish, pressed smaller as their juice runs out round them
+						const double sq = in.squeezed + (g_hold == Hold::Squeeze && g_held == d ? 0.04 * std::sin(g_clock * 18.0) : 0.0);
+						const double len = 2.8 * (1.0 - 0.65 * sq);
+						LayAlong(in.whole, base + T.Rotate(Vec3{ 0, 0, dh * 0.25 + LieHeight(in.whole, len) * 0.5 }), T.Rotate({ 1, 0.25, 0 }), len, 0.0);
+					} else if (in.Juice()) {
+						Scene::Hide(in.whole, true);
+					}
 					if (in.ready) {
 						// its own bowl, its own powder in it, as it comes
 						Scene::Hide(in.powder, true);
@@ -1755,10 +1795,11 @@ namespace Brew
 			}
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				const auto& in = g_ings[i];
-				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
+				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) :
+				                  in.Juice() ? fmt::format("Squeeze the {} in a dish", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
 				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
 				                                fmt::format("The {} into a dish (a powder already)", in.name);
-				out.push_back({ text, in.at == Ing::At::Dish });
+				out.push_back({ text, in.at == Ing::At::Dish && (!in.Juice() || in.squeezed >= 0.98) });
 			}
 			out.push_back({ "Bring the water to a simmer", g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
@@ -1785,6 +1826,14 @@ namespace Brew
 			}
 			if (g_hold == Hold::Knob) {
 				return "Up for more flame, down for less";
+			}
+			if (g_hold == Hold::Squeeze) {
+				return "Squeezing... keep holding till they're dry";
+			}
+			for (const auto& in : g_ings) {
+				if (in.at == Ing::At::Dish && in.Juice() && in.squeezed < 0.98) {
+					return fmt::format("Hold the mouse on the dish to squeeze the {}", in.name);
+				}
 			}
 			if (g_inMortar >= 0) {
 				const auto& r = f.At(g_inMortar);
@@ -1954,6 +2003,51 @@ namespace Brew
 			TextC(dl, F.sans, W * 0.5f, y, kWhite, h, 0.02f, 0.8f);
 		}
 
+		// The flask's temperature, as a gauge beside it: cold, a simmer (to steep), the distilling heat, too hot; a mark
+		// for the water now and a fainter one for where the flame is taking it
+		void TempMeter(float W, float H)
+		{
+			if (!Config::Get().tempMeter || !g_flask) {
+				return;
+			}
+			float sx = 0, sy = 0;
+			if (!Scene::Project({ L::kFlaskX + L::kBulbR + 3.0, L::kFlaskY, L::kBulbZ }, sx, sy)) {
+				sx = W * 0.7f, sy = H * 0.45f;
+			}
+			auto*       dl = ImGui::GetBackgroundDrawList();
+			const float h = S(230), w = S(16);
+			const float x0 = sx, y1 = sy + h * 0.5f, y0 = sy - h * 0.5f;
+			constexpr double kTop = 1.1;
+			auto Y = [&](double t) { return y1 - static_cast<float>(Clamp(t / kTop, 0.0, 1.0)) * h; };
+			Shadow(dl, ImVec2(x0 - S(10), y0 - S(30)), ImVec2(x0 + w + S(96), y1 + S(14)), S(10), 0.5f);
+			struct Band
+			{
+				double      lo, hi;
+				ImU32       col;
+				const char* label;
+			};
+			const Band bands[] = {
+				{ 0.0, hb::Flask::kSimmerLo, IM_COL32(70, 110, 170, 200), "Cold" },
+				{ hb::Flask::kSimmerLo, hb::Flask::kSimmerHi, IM_COL32(80, 160, 90, 220), "Simmer" },
+				{ hb::Flask::kSimmerHi, hb::Flask::kDistil, IM_COL32(150, 140, 90, 200), "" },
+				{ hb::Flask::kDistil, hb::Flask::kScorch, IM_COL32(210, 150, 60, 220), "Distil" },
+				{ hb::Flask::kScorch, kTop, IM_COL32(200, 60, 45, 220), "Too hot" },
+			};
+			for (const auto& b : bands) {
+				dl->AddRectFilled(ImVec2(x0, Y(b.hi)), ImVec2(x0 + w, Y(b.lo)), b.col);
+				if (*b.label) {
+					Text(dl, F.tiny, ImVec2(x0 + w + S(8), (Y(b.hi) + Y(b.lo)) * 0.5f - F.tiny->FontSize * 0.5f), kGrey, Upper(b.label), 0.1f, 0.7f);
+				}
+			}
+			dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + w, y1), Alpha(kWhite, 0.7f), 0.0f, 0, 1.2f * g_ui);
+			// where the flame's taking it, and where it is now
+			const float ty = Y(0.1 + g_burner.Flame());
+			dl->AddTriangleFilled(ImVec2(x0 - S(2), ty), ImVec2(x0 - S(9), ty - S(5)), ImVec2(x0 - S(9), ty + S(5)), Alpha(kWhite, 0.45f));
+			const float cy = Y(g_flask->Temp());
+			dl->AddRectFilled(ImVec2(x0 - S(4), cy - S(1.5f)), ImVec2(x0 + w + S(4), cy + S(1.5f)), kWhite);
+			TextC(dl, F.tiny, x0 + w * 0.5f, y0 - S(22), kWhite, "HEAT", 0.12f, 0.7f);
+		}
+
 		void StopperButton(float W, float H)
 		{
 			if (!CanStopper()) {
@@ -2046,6 +2140,7 @@ namespace Brew
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
+				"Berries and grapes are juiced: drag them onto a dish and hold the mouse on it to squeeze them dry.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
 				"Heat: drag the burner's knob up. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
@@ -2296,6 +2391,7 @@ namespace Brew
 		case Phase::Brewing:
 			Vignette(ImGui::GetBackgroundDrawList(), W, H);
 			StepsCard();
+			TempMeter(W, H);
 			HintLine(W, H);
 			StopperButton(W, H);
 			if (g_confirm) {

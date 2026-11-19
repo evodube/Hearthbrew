@@ -19,7 +19,8 @@ namespace Potions
 	{
 		Grind,
 		Liquid,  // an egg cracked, an oil or blood poured
-		Powder   // a dust, salts, bone meal: tipped in as it is
+		Powder,  // a dust, salts, bone meal: tipped in as it is
+		Juice    // berries, grapes: squeezed in a dish, the juice poured
 	};
 
 	struct Ingredient

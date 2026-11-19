@@ -277,6 +277,19 @@ namespace Potions
 			a_colour[0] = r, a_colour[1] = g, a_colour[2] = b;
 		};
 		const auto n = Lower(a_name);
+		// berries and grapes are squeezed for their juice, in its own colour
+		if (n.find("berr") != std::string::npos || word({ "grape", "grapes", "jazbay" })) {
+			if (n.find("snow") != std::string::npos) {
+				set(0.82f, 0.22f, 0.28f);
+			} else if (n.find("juniper") != std::string::npos) {
+				set(0.3f, 0.2f, 0.44f);
+			} else if (n.find("jazbay") != std::string::npos || n.find("grape") != std::string::npos) {
+				set(0.42f, 0.1f, 0.34f);
+			} else {
+				set(0.66f, 0.1f, 0.18f);
+			}
+			return Prep::Juice;
+		}
 		if (word({ "egg", "eggs", "roe" })) {
 			set(0.95f, 0.72f, 0.18f);  // the yolk
 			return Prep::Liquid;
@@ -472,7 +485,7 @@ namespace Potions
 			i.prep = PrepOf(i.name, i.colour);
 			i.powderKnown = PowderColour(i.name, i.powder);
 			// (a liquid mixes in at once, a powder nearly so: they go in last)
-			i.hardness = i.prep == Prep::Liquid ? 0.05 : i.prep == Prep::Powder ? 0.12 : Hardness(i.name);
+			i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : Hardness(i.name);
 			a_out.ings.push_back(std::move(i));
 		}
 		g_waiting = nullptr;

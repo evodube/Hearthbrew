@@ -59,6 +59,7 @@ namespace Menu
 				}
 			}
 			Changed(UI::Checkbox("Show what to do next", &v.hints));
+			Changed(UI::Checkbox("Temperature gauge by the flask", &v.tempMeter));
 			{
 				const char* styles[] = { "Xbox", "PlayStation" };
 				if (UI::BeginCombo("Controller buttons", styles[v.padStyle == 1 ? 1 : 0])) {

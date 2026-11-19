@@ -18,6 +18,7 @@ effects it has. Every ingredient and effect in your game is used as it is, the g
 | Step | What you do | What you read it from |
 | --- | --- | --- |
 | Grind | Drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. Drag the mortar over a dish to tip it out. | The powder in the mortar |
+| (or juice) | Berries and grapes are juiced: drag them onto a dish and hold the mouse on it to squeeze them dry, then pour the juice. | The berries shrinking in their juice |
 | (or not) | Eggs, oils, blood, venom, ichor, ectoplasm, fat, honey, jelly and sap need no grinding: drag them straight onto a dish, cracked or poured. Dusts, salts and bone meal are powders already: straight onto a dish too. Only what's ground is judged on its grind. | |
 | Heat | Drag the burner's knob up to bring the flask of water to a simmer, and keep it there. | The bubbles and the steam |
 | Measure and add | Carry each dish over the flask's neck to pour a dose (about two thirds of the dish), hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling into the water |
@@ -25,7 +26,8 @@ effects it has. Every ingredient and effect in your game is used as it is, the g
 | Distil | Click the alembic's head to seat it on the neck, and turn the flame up. The first drops off the spout are cloudy (the heads), then it runs clear (the heart), then cloudy again (the tails). Slide the vial under for the clear heart only. Too much flame muddies it. | The drops at the spout |
 | Stopper | Stopper the vial. | |
 
-There are no gauges: as in Hearthcooking, you read the lab from the lab. Right-click puts back what you're holding,
+A heat gauge stands beside the flask (cold, simmer, distil, too hot; `TempMeter = 0` in the INI to read it from the
+bubbles and the steam alone). Right-click puts back what you're holding,
 H shows how to brew, Tab stops brewing (you keep the game's own potion).
 
 ## The ranks
