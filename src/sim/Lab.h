@@ -68,7 +68,7 @@ namespace hb
 		// the brazier under the flask: its pan of coals rides up and down a notched post behind it (kPanLow .. kPanHigh:
 		// the pan's bottom), the coals' surface kCoalZ above the pan's bottom
 		constexpr double kBurnerX = 8.0, kBurnerY = 6.0, kFlameZ = 4.2;
-		constexpr double kPanR = 2.1, kPanLow = 0.3, kPanHigh = 3.0, kCoalZ = 0.7;
+		constexpr double kPanR = 2.0, kPanLow = 2.1, kPanHigh = 4.5, kCoalZ = 0.7;  // (the grate inside the burner pot's cage)
 		constexpr double kHandleDeg = 208.0;  // the pan's handle: round from +x, between the stand's legs
 		constexpr double kPostX = kBurnerX, kPostY = kBurnerY + 5.0;
 		// the charcoal waiting in a dish, the bellows (its nozzle's end, pointing at the pan), the candle and its taper

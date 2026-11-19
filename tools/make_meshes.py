@@ -454,6 +454,8 @@ def read_layout():
 
 
 L = read_layout()
+# the candlestick's two candles: x, y, wick height, radius (as kCandleTops in Brew.cpp)
+L_TOPS = [(-0.42, 0.05, L["kCandleH"] - 0.05, 0.5), (0.48, -0.1, L["kCandleH"] - 0.55, 0.45)]
 
 
 # =================================================================== textures
@@ -501,6 +503,7 @@ def brazier_textures():
     rgb[ash] = rgb[ash] * 0.3 + np.array([150, 146, 140]) * 0.7
     save_tex("charcoal", rgb, n, 3.0, 60)
     tex_noise("leather", (256, 256), [(0, (58, 36, 22)), (0.5, (92, 60, 36)), (1, (124, 86, 54))], 73, 2.0, 30, 6, 8)
+    tex_noise("clay", (256, 256), [(0, (78, 46, 30)), (0.5, (112, 70, 44)), (1, (140, 92, 60))], 75, 1.8, 15, 6, 8)
     tex_noise("wax", (256, 256), [(0, (214, 200, 168)), (1, (238, 228, 204))], 74, 0.5, 60, 4, 4)
 
 
@@ -592,40 +595,44 @@ def lab():
     slop.lathe([(0.0, 0.0), (sr * 0.7, 0.0), (sr * 0.95, 0.8), (sr, 2.2), (sr - 0.3, 2.2), (sr * 0.88, 0.9), (sr * 0.6, 0.3), (0.0, 0.28)], 40, urep=2.0)
     nif("Slop", [("Slop", slop, "wood", WOOD_S)])
 
-    # the candle (when the game has no candle or oil lamp to set out): wax on an iron saucer, its wick at kCandleH
-    candle, wick = Mesh(), Mesh()
+    # the candle: an iron candlestick (as the game's alchemy lab's) - a foot, a knotted stem, arms up to a tray - and on
+    # the tray two fat candles in a pool of their melted wax draped over its edge. Its base at the origin; the candles'
+    # wicks at kCandleTops (Lab.h)
+    stick, wax, wick = Mesh(), Mesh(), Mesh()
     ch = L["kCandleH"]
-    candle.lathe([(0.0, 0.0), (1.2, 0.0), (1.25, 0.25), (1.05, 0.3), (0.0, 0.28)], 32, urep=2.0)
-    wax = Mesh()
-    wax.lathe([(0.0, 0.28), (0.48, 0.28), (0.5, ch - 0.45), (0.42, ch - 0.3), (0.12, ch - 0.25), (0.0, ch - 0.3)], 24, urep=1.0)
-    wick.cylinder((0, 0, ch - 0.4), (0, 0, ch), 0.06, 6)
-    nif("Burner", [("Saucer", candle, "iron", IRON_S), ("Candle", wax, "wax", (0.3, 30)), ("Wick", wick, "soot", MATTE_S)])
-    # the cutting board (its bottom's middle at the origin, kBoardW along x) and the knife (lying along x, its handle at
-    # -x, the blade's edge down at z = 0, its spine up)
-    board = Mesh()
-    bw, bd, bh = L["kBoardW"], L["kBoardD"], L["kBoardH"]
-    board.box(-bw / 2, bw / 2, -bd / 2, bd / 2, 0.0, bh, uscale=6.0)
-    board.box(bw / 2, bw / 2 + 1.0, -0.45, 0.45, 0.0, bh, uscale=6.0)  # its handle
-    nif("Board", [("Board", board, "pestlewood", WOOD_S)])
-    knife, haft = Mesh(), Mesh()
-    kl = L["kKnifeLen"]
-    hl = kl * 0.38
-    haft.box(-hl, 0.0, -0.13, 0.13, 0.15, 0.62, uscale=2.0)
-    # the blade: a flat slab tapering to its point, its edge along the bottom
-    n = 12
-    pts = [(kl - hl) * i / n for i in range(n + 1)]
-    for a, b in zip(pts, pts[1:]):
-        ha, hb = 0.85 * (1 - (a / (kl - hl)) ** 2.2), 0.85 * (1 - (b / (kl - hl)) ** 2.2)
-        for y in (-0.03, 0.03):
-            knife.quad([(a, y, 0.0), (b, y, 0.0), (b, y, max(hb, 0.02)), (a, y, max(ha, 0.02))], [(a / kl, 1), (b / kl, 1), (b / kl, 0), (a / kl, 0)])
-        knife.quad([(a, -0.03, ha), (b, -0.03, hb), (b, 0.03, hb), (a, 0.03, ha)], [(0, 0), (1, 0), (1, 1), (0, 1)])
-    nif("Knife", [("Blade", knife, "iron", (1.6, 90)), ("Handle", haft, "pestlewood", WOOD_S)])
-
-    # a cut piece's solid: a plain unit box drawn round it; the shader finds the piece inside it exactly (Hearthcooking's)
-    hull = Mesh()
-    hull.box(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5, uscale=1.0)
-    nif("Hull", [("Hull", hull, "powder", (0.4, 30))])
-
+    tray = ch - 1.75
+    stick.lathe([(0.0, 0.0), (1.25, 0.0), (1.3, 0.18), (1.0, 0.3), (0.55, 0.42), (0.3, 0.6), (0.28, tray * 0.45), (0.42, tray * 0.5), (0.28, tray * 0.55),
+                 (0.25, tray - 0.6), (0.0, tray - 0.6)], 24, urep=1.5)
+    for k in range(4):
+        a = math.radians(45 + 90 * k)
+        stick.cylinder((0.2 * math.cos(a), 0.2 * math.sin(a), tray - 0.7), (1.15 * math.cos(a), 1.15 * math.sin(a), tray - 0.05), 0.07, 6)
+    stick.lathe([(0.0, tray - 0.12), (1.3, tray - 0.12), (1.35, tray), (1.25, tray + 0.06), (0.0, tray + 0.02)], 32)
+    # the wax pool, sagging over the tray's edge in drips
+    g = np.random.default_rng(91)
+    n = 36
+    drip = [0.15 + 0.5 * g.random() ** 3 for _ in range(n)]
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        for r0, r1, z0, z1, d0, d1 in ((0.0, 1.32, tray + 0.12, tray + 0.08, 0, 0), (1.32, 1.42, tray + 0.08, tray - 0.02, 0, 0), (1.42, 1.44, tray - 0.02, tray - 0.02, 1, 1)):
+            za0 = z0 - (drip[i] if d0 else 0)
+            za1 = z1 - (drip[i] if d1 else 0)
+            zb1 = z1 - (drip[(i + 1) % n] if d1 else 0)
+            zb0 = z0 - (drip[(i + 1) % n] if d0 else 0)
+            p00 = (r0 * math.cos(a0), r0 * math.sin(a0), za0)
+            p01 = (r1 * math.cos(a0), r1 * math.sin(a0), za1)
+            p11 = (r1 * math.cos(a1), r1 * math.sin(a1), zb1)
+            p10 = (r0 * math.cos(a1), r0 * math.sin(a1), zb0)
+            wax.quad([p00, p01, p11, p10], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    # the candles: fat, their tops melted in a little, wax run down their sides
+    for (cx, cy, top, r) in L_TOPS:
+        wax.lathe([(0.0, tray + 0.1), (r, tray + 0.1), (r * 1.02, top - 0.25), (r * 0.9, top - 0.1), (r * 0.55, top - 0.18), (0.0, top - 0.2)], 24,
+                  center=(cx, cy, 0), urep=1.0)
+        for k in range(3):
+            a = g.random() * 6.28
+            ln = 0.3 + 0.5 * g.random()
+            wax.ellipsoid((cx + r * math.cos(a), cy + r * math.sin(a), top - 0.2 - ln * 0.5), 0.12, 0.12, ln * 0.5, 8, 6)
+        wick.cylinder((cx, cy, top - 0.25), (cx, cy, top + 0.05), 0.04, 6)
+    nif("Burner", [("Stick", stick, "iron", IRON_S), ("Candles", wax, "wax", (0.4, 30)), ("Wick", wick, "soot", MATTE_S)])
     # the taper: a long thin spill of waxed straw, lying along x, its end to light at x = 5
     taper = Mesh()
     taper.cylinder((0, 0, 0), (5.0, 0, 0), 0.1, 8, urep=4.0)
@@ -725,9 +732,14 @@ def lab():
     # the flask: a round bulb and a neck (made where it stands), glass; and the water's surface (a unit disk)
     flask = Mesh()
     br, nr = L["kBulbR"], L["kNeckR"]
-    top_a = math.degrees(math.acos(nr / br))
-    prof = [(0.0, 0.0)] + circle_profile(br, br, -90, top_a, 28)[1:]
-    prof += [(nr, L["kNeckTop"] - fz0 - 0.3), (nr + 0.25, L["kNeckTop"] - fz0)]
+    # a pear (as the game's alchemy lab's): round below its middle, then drawn in to a long neck
+    prof = [(0.0, 0.0)] + circle_profile(br, br, -90, 0, 18)[1:]
+    nh = L["kNeckTop"] - fz0
+    for i in range(1, 13):
+        t = i / 12
+        r = br + (nr - br) * (1 - (1 - t) ** 2.2)
+        prof.append((r, br + (nh - 0.3 - br) * t))
+    prof += [(nr + 0.25, nh)]
     flask.lathe(prof, 40, center=(bx, by, fz0))
     nif("Flask", [("Glass", flask, "glass", GLASS_S)])
     water = Mesh()
@@ -746,11 +758,42 @@ def lab():
                36, center=(bx, by, 0))
     sx, sy, sz = L["kSpoutX"], L["kSpoutY"], L["kSpoutZ"]
     pts = [(bx + 1.9, by, ht - 1.4), (bx + 4.5, by, ht - 2.4), (sx - 1.5, sy, sz + 1.2), (sx, sy, sz + 0.1)]
+    rings = Mesh()
     for a, b in zip(pts, pts[1:]):
-        pipe.cylinder(a, b, 0.32, 12)
+        pipe.cylinder(a, b, 0.26, 12)
+        # jointed, as the game's: a ring every so often along it
+        d = math.dist(a, b)
+        for k in range(1, int(d / 0.9)):
+            t = k / int(d / 0.9)
+            c = tuple(a[j] + (b[j] - a[j]) * t for j in range(3))
+            dv = tuple((b[j] - a[j]) / d for j in range(3))
+            rings.cylinder(tuple(c[j] - dv[j] * 0.1 for j in range(3)), tuple(c[j] + dv[j] * 0.1 for j in range(3)), 0.34, 12)
     pipe.cylinder((sx, sy, sz + 0.4), (sx, sy, sz - 0.3), 0.26, 12)  # the spout's lip, pointing down
     COPPER_S = (0.7, 35)
-    nif("Alembic", [("Head", head, "copper", COPPER_S), ("Pipe", pipe, "copper", COPPER_S)])
+    nif("Alembic", [("Head", head, "copper", COPPER_S), ("Pipe", pipe, "soot", (0.6, 40)), ("Rings", rings, "brass", BRASS_S)])
+
+    # the burner the brazier's coals sit in (as the game's alchemy lab's): a squat clay pot, an iron cage on it round
+    # the coals' grate (which rides up and down inside it), gaps in the cage for the grate's arm and its handle
+    pot = Mesh()
+    bx2, by2 = L["kBurnerX"], L["kBurnerY"]
+    ptop = L["kPanLow"] - 0.1
+    pot.lathe([(0.0, 0.0), (3.0, 0.0), (3.05, 0.2), (2.75, ptop * 0.5), (2.45, ptop - 0.15), (2.55, ptop), (2.25, ptop), (2.2, ptop - 0.3), (0.0, ptop - 0.3)],
+              40, center=(bx2, by2, 0), urep=2.0)
+    cage = Mesh()
+    ctop = L["kPanHigh"] + 1.1
+    gaps = (90.0, L["kHandleDeg"])
+    for k in range(14):
+        ang = k * 360.0 / 14
+        if any(min(abs(ang - g), 360 - abs(ang - g)) < 16 for g in gaps):
+            continue
+        a = math.radians(ang)
+        cage.cylinder((bx2 + 2.35 * math.cos(a), by2 + 2.35 * math.sin(a), ptop), (bx2 + 2.3 * math.cos(a), by2 + 2.3 * math.sin(a), ctop), 0.09, 6)
+    for z in (ptop + 0.05, ctop):
+        n = 28
+        for i in range(n):
+            a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+            cage.cylinder((bx2 + 2.35 * math.cos(a0), by2 + 2.35 * math.sin(a0), z), (bx2 + 2.35 * math.cos(a1), by2 + 2.35 * math.sin(a1), z), 0.1, 6, caps=False)
+    nif("BurnerPot", [("Pot", pot, "clay", (0.2, 15)), ("Cage", cage, "iron", IRON_S)])
 
     # the vial: an egg-shaped glass body on a small flat foot, a short neck with a flared lip; an iron collar round its
     # neck (a band, a ring and a clasp in front: drawn apart from the glass, which is see-through); and its cork. Its

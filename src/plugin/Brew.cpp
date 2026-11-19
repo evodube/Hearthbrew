@@ -358,6 +358,7 @@ namespace Brew
 		Vec3   CoalsAt() { return { L::kCoalsX, L::kCoalsY, 0.0 }; }
 		Vec3   CandleAt() { return { L::kCandleX, L::kCandleY, 0.0 }; }
 		Vec3   CandleFlameAt();
+		std::vector<Vec3> CandleFlames();  // every wick's flame (ours has two candles)
 		Vec3   BellowsAt() { return { L::kBellowsX, L::kBellowsY, 0.0 }; }
 		double BellowsYaw() { return std::atan2(L::kBurnerY - L::kBellowsY, L::kBurnerX - L::kBellowsX); }
 		Vec3   BellowsBodyAt() { return BellowsAt() + RotZ(BellowsYaw()).Rotate(Vec3{ -3.6, 0, 0.5 }); }
@@ -773,6 +774,15 @@ namespace Brew
 			lk.fx[3] = 0.35f;  // (glinting)
 		}
 
+		// ours: its two candles' wicks (tools/make_meshes.py L_TOPS)
+		std::vector<Vec3> CandleFlames()
+		{
+			if (Game(Kit::Role::Burner)) {
+				return { CandleFlameAt() };
+			}
+			return { CandleAt() + Vec3{ -0.42, 0.05, L::kCandleH + 0.12 }, CandleAt() + Vec3{ 0.48, -0.1, L::kCandleH - 0.55 + 0.12 } };
+		}
+
 		double TaperZ() { return CandleFlameAt().z; }
 
 		// The game's charcoal (a misc item: a lump, 000BFB09; else the stick, 00033760; else one by its name): its mesh
@@ -1064,6 +1074,7 @@ namespace Brew
 			P.burner = KitAdd(Kit::Role::Burner);  // (the candle: the game's candle or oil lamp, else ours)
 			Settle(P.burner, Kit::Role::Burner, CandleAt(), { 2.6, 2.6, L::kCandleH }, 0.0, false, CandleAt());
 			P.pan = Ours("Brazier");
+			Scene::Place(Ours("BurnerPot"), {}, {}, 1.0f);  // (the clay pot and its cage the grate rides in: made where it stands)
 			P.post = Ours("BrazierPost");
 			Scene::Place(P.post, { L::kPostX, L::kPostY, 0.0 }, {}, 1.0f);
 			P.coalDish = KitAdd(Kit::Role::Dish);
@@ -2094,8 +2105,11 @@ namespace Brew
 			}
 			// the taper: lit by holding its end in the candle's flame a moment; it lights the coals it's held over
 			if (g_hold == Hold::Taper) {
-				const Vec3 c = CandleFlameAt();
-				if (!g_taperLit && std::hypot(g_carry.x - c.x, g_carry.y - c.y) < 1.4) {
+				bool atFlame = false;
+				for (const auto& c : CandleFlames()) {
+					atFlame |= std::hypot(g_carry.x - c.x, g_carry.y - c.y) < 1.0 && std::abs(g_carry.z - c.z) < 1.2;
+				}
+				if (!g_taperLit && atFlame) {
 					g_taperHeld += dt;
 					if (g_taperHeld > 0.5) {
 						g_taperLit = true;
@@ -2959,11 +2973,14 @@ namespace Brew
 			}
 			// the candle's flame, always lit
 			{
-				const Vec3  cf = CandleFlameAt();
-				const float c[4] = { 1, 1, 1, 0.9f };
-				sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.12 }, 0.36f, c, Render3D::Sprite::Kind::Flame, 7.0f, 2.2f));
-				const float g[4] = { 1.0f, 0.6f, 0.25f, 0.22f };
-				sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.35 }, 2.2f, g, Render3D::Sprite::Kind::Glow));
+				int k = 0;
+				for (const auto& cf : CandleFlames()) {
+					const float c[4] = { 1, 1, 1, 0.9f };
+					sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.12 }, 0.36f, c, Render3D::Sprite::Kind::Flame, 7.0f + 3.1f * k, 2.2f));
+					const float g[4] = { 1.0f, 0.6f, 0.25f, 0.2f };
+					sp.push_back(Sprite(cf + Vec3{ 0, 0, 0.35 }, 2.0f, g, Render3D::Sprite::Kind::Glow));
+					++k;
+				}
 			}
 			// the taper: lying by the candle, or held by its end (lit at the candle)
 			{
@@ -2997,7 +3014,8 @@ namespace Brew
 			// ---- the flask: glass; the water in it, coloured as the powders go in and steep
 			if (P.flask >= 0 && P.liquid >= 0) {
 				auto& gl = Scene::LookOf(P.flask);
-				gl.alpha = 0.3f;
+				gl.alpha = 0.34f;
+				gl.lift[0] = 0.16f, gl.lift[1] = 0.5f, gl.lift[2] = 0.5f, gl.lift[3] = 0.35f;  // (teal glass, as the game's lab's)
 				gl.shadow = false;
 				gl.occludes = false;
 				gl.unshadowed = true;
@@ -3959,7 +3977,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "BurnerPot", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 1; k <= 16; ++k) {
