@@ -18,6 +18,7 @@ namespace Kit
 		Burner,
 		Flask,
 		Slop,
+		Vial,
 		Count
 	};
 

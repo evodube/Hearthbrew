@@ -9,8 +9,8 @@ namespace Kit
 	namespace
 	{
 		constexpr const char* kIni = "Data\\SKSE\\Plugins\\Hearthbrew.ini";
-		constexpr const char* kNames[] = { "Table", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop" };
-		constexpr const char* kOurs[] = { "Worktop", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop" };
+		constexpr const char* kNames[] = { "Table", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial" };
+		constexpr const char* kOurs[] = { "Worktop", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial" };
 
 		std::array<Mesh, static_cast<int>(Role::Count)> g_mesh;
 		std::vector<std::string>                       g_decor;
@@ -153,10 +153,20 @@ namespace Kit
 				// and the alembic are made to fit ours. The INI can still name one.
 				return 0;
 			case Role::Slop:
-				if (Any(x, { "well", "water", "dwe", "milk" }) && !In(x, "bucket")) {
+				// a plain wooden bowl under the spout (a bucket comes with milk in it)
+				return Score(Role::Dish, f);
+			case Role::Vial:
+				// an empty potion bottle or vial: not a wine bottle, nothing full
+				if ((f.type != 'M' && f.type != 'S') || Any(x, { "wine", "mead", "ale", "skooma", "milk", "dwe", "broken", "full", "sujamma", "flin", "shein", "brandy" })) {
 					return 0;
 				}
-				return n == "bucket" ? 10 : In(x, "bucket") && f.type == 'M' ? 8 : In(x, "bucket") ? 5 : 0;
+				if ((In(x, "empty") || In(n, "empty")) && Any(x + n, { "potion", "vial", "poison", "philter", "elixir" })) {
+					return 10;
+				}
+				if (In(x, "vial") || In(n, "vial")) {
+					return 8;
+				}
+				return In(n, "empty") && Any(x + n, { "bottle", "flask" }) ? 4 : 0;
 			default:
 				return 0;
 			}
@@ -247,6 +257,14 @@ namespace Kit
 
 	void Resolve()
 	{
+		// picks kept by an older Hearthbrew that it now makes differently (the flask is ours, the slop a bowl): let go
+		// once, so they're found again
+		if (::GetPrivateProfileIntA("Meshes", "Version", 0, kIni) < 2) {
+			for (const char* k : { "Flask", "Slop" }) {
+				::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
+			}
+			::WritePrivateProfileStringA("Meshes", "Version", "2", kIni);
+		}
 		const auto forms = Gather();
 		g_all.clear();
 		for (const auto& f : forms) {

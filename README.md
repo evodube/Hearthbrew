@@ -51,7 +51,8 @@ other; the SKSE co-save only remembers which ones are ranked, to keep their name
 ## The lab's things
 
 The lab uses the game's own meshes wherever your load order has them: the table, the mortar and pestle, wooden bowls
-for the dishes, an oil lamp (or a candle) for the burner and a bucket for the slop; nothing else is set about. The
+for the dishes and the slop dish under the spout, an oil lamp (or a candle) for the burner, and an empty potion
+bottle or vial for the vial if your game has one; nothing else is set about. The
 game's mortar and pestle are one mesh: Hearthbrew splits it into its pieces (the bowl, the long thin pestle) so the
 pestle can grind, and checks the bowl for a hole where the pestle lay; if there is one, Hearthbrew's own bowl wears the
 game's mortar's textures instead. The ingredients are drawn from their own meshes; if one has nothing the lab can draw, every other mesh carrying

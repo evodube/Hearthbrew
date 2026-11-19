@@ -625,6 +625,10 @@ def lab():
     cork.cylinder((0, 0, vh - 0.5), (0, 0, vh + 0.45), 0.44, 12)
     nif("Vial", [("Glass", vial, "glass", GLASS_S), ("Cork", cork, "cork", MATTE_S)])
     nif("Cork", [("Cork", cork, "cork", MATTE_S)])
+    # a cork on its own (its base at the origin), lying on the bench by the vial till it's needed
+    loose = Mesh()
+    loose.cylinder((0, 0, -0.45), (0, 0, 0.45), 0.44, 14)
+    nif("CorkLoose", [("Cork", loose, "cork", MATTE_S)])
 
 
 if __name__ == "__main__":

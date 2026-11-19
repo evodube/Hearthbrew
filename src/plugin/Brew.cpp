@@ -136,7 +136,7 @@ namespace Brew
 		struct Props
 		{
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, knob = -1, knobPost = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
-					  slop = -1, vial = -1, result = -1;
+					  slop = -1, vial = -1, cork = -1, result = -1;
 			std::vector<Scene::Id> dishes;
 			std::vector<std::pair<Scene::Id, int>> decor;
 			std::array<bool, static_cast<int>(Kit::Role::Count)> game{};  // the game's own mesh (fitted), not ours
@@ -250,6 +250,7 @@ namespace Brew
 		Vec3   SpoutAt() { return { L::kSpoutX, L::kSpoutY, L::kSpoutZ - 0.4 }; }
 		Vec3   VialUnderAt() { return { L::kSpoutX, L::kSpoutY, 0.0 }; }
 		Vec3   KnobAt() { return { L::kKnobX, L::kKnobY, L::kKnobZ }; }
+		Vec3   CorkAt() { return { L::kVialAsideX + 3.2, L::kVialAsideY - 1.5, 0.45 }; }
 		double FloorZ() { return L::kMortarFloor + 0.25; }
 		double LiquidZ() { return L::kLiquidZ - (g_flask ? g_flask->Run() * 2.4 : 0.0); }
 
@@ -522,19 +523,12 @@ namespace Brew
 			P.alembic = Ours("Alembic");
 			// the slop dish under the spout, and the vial (the potion's own bottle)
 			P.slop = KitAdd(Kit::Role::Slop);
-			// (no taller than a third of the vial, so the vial stands up out of it)
-			Settle(P.slop, Kit::Role::Slop, VialUnderAt(), { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 2.6 }, 0.0, false, VialUnderAt());
-			{
-				auto* m = g_brew.potion ? g_brew.potion->As<RE::TESModel>() : nullptr;
-				if (m && m->GetModel() && *m->GetModel()) {
-					P.vial = Scene::Add(m->GetModel());
-					Swaps(P.vial, g_brew.potion);
-				}
-				if (P.vial < 0) {
-					P.vial = Ours("Vial");
-				}
-				Scene::Hide(P.vial, true);
-			}
+			// (low, so the vial stands up out of it)
+			Settle(P.slop, Kit::Role::Slop, VialUnderAt(), { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 2.2 }, 0.0, false, VialUnderAt());
+			// the vial: an empty one of the game's if there is one; and its cork, on the bench beside it
+			P.vial = KitAdd(Kit::Role::Vial);
+			Scene::Hide(P.vial, true);
+			P.cork = Ours("CorkLoose");
 			// the clutter at the back
 			static const Vec3 kSpots[] = { { -24.0, 13.0, 0.0 }, { -6.0, 14.0, 0.0 }, { 29.0, 12.0, 0.0 }, { 30.0, -11.0, 0.0 }, { -30.0, -13.0, 0.0 } };
 			const auto&       decor = Kit::Decor();
@@ -752,6 +746,8 @@ namespace Brew
 
 		bool OnPlane(float a_mx, float a_my, double a_z, double& a_x, double& a_y) { return Scene::Unproject(a_mx, a_my, a_z, a_x, a_y); }
 
+		bool CanStopperNow() { return g_flask && (g_flask->Run() > 0.0 || g_flask->Done()); }
+
 		Vec3 PestleTop() { return g_pestleTip + Vec3{ 0.25, 0.15, 1.0 }.Normalized() * L::kPestleLen; }
 
 		// The alembic (made where it sits on the neck) laid down on the bench while it's off: on its side, its head and
@@ -817,6 +813,15 @@ namespace Brew
 				g_hold = Hold::Knob;
 				g_grabY = my;
 				g_wickAt = g_burner.Wick();
+				return;
+			}
+			// the cork: stoppers the vial once something's in it
+			if (NearScreen(CorkAt(), mx, my, 1.0, 22.0f)) {
+				if (CanStopperNow()) {
+					Post(Act::Stopper);
+				} else {
+					Toast("Nothing's been distilled into the vial yet");
+				}
 				return;
 			}
 			// the vial
@@ -1429,10 +1434,12 @@ namespace Brew
 				AlembicPose(q, tr);
 				Scene::Place(P.alembic, tr, q, 1.0f);
 			}
-			// ---- the vial: under the spout or aside (the potion's own bottle, stood up to the vial's height)
+			// ---- the vial: under the spout or aside (stood up to the vial's height); its cork lying by
+			Scene::Hide(P.cork, g_phase == Phase::Result);
+			Scene::Place(P.cork, CorkAt(), RotY(kPi * 0.5) * RotZ(0.3), 1.0f);
 			if (g_phase != Phase::Result) {
 				Pose p;
-				if (FitBox(P.vial, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
+				if (FitBox(P.vial, Kit::Get(Kit::Role::Vial), g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
 					Apply(P.vial, p);
 					auto& vl = Scene::LookOf(P.vial);
 					vl.alpha = 1.0f;
@@ -1587,7 +1594,7 @@ namespace Brew
 			out.push_back({ "Let it steep at a simmer", g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
 			out.push_back({ "Seat the alembic's head", g_flask->HeadOn() });
 			out.push_back({ "Distil the clear heart into the vial", g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
-			out.push_back({ "Stopper the vial", false });
+			out.push_back({ "Stopper the vial (click the cork)", false });
 			return out;
 		}
 
@@ -1663,7 +1670,7 @@ namespace Brew
 				return "Turn the flame up to distil";
 			}
 			if (f.Done()) {
-				return "The flask's run dry. Stopper the vial";
+				return "The flask's run dry. Click the cork to stopper the vial";
 			}
 			const double c = f.Cloudiness();
 			if (f.Run() < hb::Flask::kHeads) {
@@ -1675,7 +1682,7 @@ namespace Brew
 				}
 				return g_vialUnder ? "Running clear into the vial" : "Running clear: slide the vial under the spout";
 			}
-			return g_vialUnder ? "Clouding again: pull the vial away, and stopper it" : "The tails: stopper the vial when you're ready";
+			return g_vialUnder ? "Clouding again: pull the vial away, and click the cork to stopper it" : "The tails: click the cork to stopper the vial when you're ready";
 		}
 
 		bool MenuBtnInk(const char* a_id, const std::string& a_label, float a_cx, float a_y, bool a_enabled)
@@ -1871,7 +1878,7 @@ namespace Brew
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
 				"Distil: click the alembic lying on the bench to seat it on the flask's neck, and turn the flame up. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
-				"Stopper the vial when you're done. The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
+				"Stopper the vial when you're done: click the cork beside it (or the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
 			};
 			const float  w = S(600);
 			float        h = S(70);
@@ -2040,7 +2047,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
