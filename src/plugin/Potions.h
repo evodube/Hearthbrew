@@ -32,6 +32,8 @@ namespace Potions
 		Prep                prep = Prep::Grind;
 		float               colour[3]{ 0.8f, 0.6f, 0.25f };  // a liquid's colour in its dish
 		bool                powderKnown = false;              // its ground colour is known (else from its own skin)
+		bool                paste = false;                    // crushed to a paste, not a powder (garlic)
+		bool                bulb = false;                     // a head that breaks into its cloves first (garlic)
 		float               powder[3]{ 0.86f, 0.82f, 0.72f };  // the colour it grinds to (garlic ivory, deathbell violet ...)
 	};
 

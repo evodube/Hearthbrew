@@ -484,6 +484,14 @@ namespace Potions
 			i.model = m && m->GetModel() ? m->GetModel() : "";
 			i.prep = PrepOf(i.name, i.colour);
 			i.powderKnown = PowderColour(i.name, i.powder);
+			{
+				const auto n = Lower(i.name);
+				i.bulb = n.find("garlic") != std::string::npos;
+				i.paste = i.bulb;
+				if (i.paste) {
+					i.hardness = 0.9;  // (a paste wants crushing smooth: a long while at the pestle)
+				}
+			}
 			// (a liquid mixes in at once, a powder nearly so: they go in last)
 			i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : Hardness(i.name);
 			a_out.ings.push_back(std::move(i));

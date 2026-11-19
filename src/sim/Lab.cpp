@@ -120,6 +120,9 @@ namespace hb
 		if (ground < 0.05) {
 			return "Went in whole";
 		}
+		if (paste) {
+			return d < -0.18 ? "Still in lumps" : d < -0.06 ? "A little lumpy" : d <= 0.06 ? "Crushed to a smooth paste" : "Mashed too long";
+		}
 		if (d < -0.18) {
 			return "Coarse and lumpy";
 		}

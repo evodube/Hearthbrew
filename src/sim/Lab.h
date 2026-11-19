@@ -113,6 +113,7 @@ namespace hb
 
 		double hardness = 0.5;
 		bool   grind = true;      // ground in the mortar (false: a liquid, or a powder already: straight into a dish)
+		bool   paste = false;     // crushed to a paste, not a powder (garlic): its fineness is how smooth
 		double ground = 0.0;      // 0 whole .. 1 dust
 		double dosed = 0.0;       // how much has gone into the flask (kDose is right)
 		int    order = -1;        // when it went in (0 first), -1 not yet

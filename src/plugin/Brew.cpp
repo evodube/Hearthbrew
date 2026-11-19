@@ -120,6 +120,9 @@ namespace Brew
 			// an egg: cracked on its dish's rim into two halves of shell (its own mesh, each cut at the middle), the
 			// yolk and white dropping in
 			bool                egg = false;
+			bool                paste = false;  // crushed to a paste (garlic)
+			bool                bulb = false;   // a head broken into its cloves at the first knocks (garlic)
+			Scene::Id           cloves = -1;
 			bool                ready = false;  // it comes in a bowl of its own (bone meal): set out as its dish, ready to pour
 			double              crackT = -1.0;  // time since it was cracked (-1: not yet)
 			Scene::Id           shellA = -1, shellB = -1, yolk = -1, white = -1;
@@ -597,11 +600,16 @@ namespace Brew
 						spdlog::info("Lab: the {} comes in its own bowl: set out as its dish", in.name);
 					}
 				}
+				if (in.bulb) {
+					in.cloves = Ours("GarlicCloves");
+					Scene::Hide(in.cloves, true);
+				}
 				if (in.egg) {
 					in.yolk = Ours("Yolk");
 					in.white = Ours("White");
 					Scene::Hide(in.yolk, true);
 					Scene::Hide(in.white, true);
+					Scene::Hide(in.cloves, true);
 				}
 			}
 		}
@@ -684,6 +692,8 @@ namespace Brew
 				i.model = in.model;
 				i.form = in.form;
 				i.prep = in.prep;
+				i.paste = in.paste;
+				i.bulb = in.bulb;
 				{
 					std::string n = in.name;
 					std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -700,6 +710,9 @@ namespace Brew
 				grind[k] = g_ings[k].Grinds();
 			}
 			g_flask = std::make_unique<hb::Flask>(hard.data(), static_cast<int>(hard.size()), grind);
+			for (int k = 0; k < g_flask->Count(); ++k) {
+				g_flask->At(k).paste = g_ings[k].paste;
+			}
 			g_burner = hb::Burner{};
 			ShowCrafting(false);
 			Scene::Open();
@@ -1416,7 +1429,17 @@ namespace Brew
 					if (in.standIn >= 0) {
 						Scene::Hide(in.standIn, true);  // (straight to its powder)
 					}
-					if (in.whole >= 0) {
+					if (in.bulb && rg.ground > 0.03 && in.cloves >= 0) {
+						// knocked apart into its cloves, which are crushed smaller and smaller into the paste
+						Scene::Hide(in.whole, true);
+						const double left = Clamp(1.0 - (rg.ground - 0.03) * 1.3, 0.0, 1.0);
+						if (left > 0.04) {
+							const double len = 4.0 * (0.3 + 0.7 * left);
+							LayAlong(in.cloves, c + Vec3{ 0, 0, LieHeight(in.cloves, len) * 0.5 }, T.Rotate({ 1, 0.4, 0 }), len, 0.0);
+						} else {
+							Scene::Hide(in.cloves, true);
+						}
+					} else if (in.whole >= 0) {
 						if (whole > 0.05) {
 							const double len = 3.6 * (0.35 + 0.65 * whole);
 							LayAlong(in.whole, c + Vec3{ 0, 0, LieHeight(in.whole, len) * 0.5 }, T.Rotate({ 1, 0.3, 0 }), len, Hash(g_inMortar, 9));
@@ -1424,7 +1447,7 @@ namespace Brew
 							Scene::Hide(in.whole, true);
 						}
 					}
-					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)), rg.Paste(), T);
+					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)) * (in.paste ? 0.8 : 1.0), rg.Paste() || in.paste, T);
 				}
 			}
 			// ---- the ingredients: on the rack, carried, or done with
@@ -1472,6 +1495,9 @@ namespace Brew
 					Scene::Hide(in.powder, true);
 				} else {
 					Scene::Hide(in.standIn, true);
+					if (in.at != Ing::At::Mortar) {
+						Scene::Hide(in.cloves, true);
+					}
 					if (in.at == Ing::At::Dish && !in.ready && !in.Juice()) {
 						Scene::Hide(in.whole, true);
 					}
@@ -1541,7 +1567,7 @@ namespace Brew
 						// tipped with the dish, kept to the bowl's floor (a bowl narrows to it: a wider heap would show through
 						// its side when it's tipped), smaller while it's tipped
 						const double tipK = held ? 1.0 - 0.4 * Smooth(g_pourT) : 1.0;
-						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.24 }), L::kDishR * 0.42 * std::sqrt(full) * tipK, g_flask->At(i).Paste(), T);
+						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.24 }), L::kDishR * 0.42 * std::sqrt(full) * tipK, g_flask->At(i).Paste() || in.paste, T);
 					}
 				}
 			}
@@ -1796,6 +1822,7 @@ namespace Brew
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				const auto& in = g_ings[i];
 				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) :
+				                  in.paste ? fmt::format("Crush the {} to a paste", in.name) :
 				                  in.Juice() ? fmt::format("Squeeze the {} in a dish", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
 				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
 				                                fmt::format("The {} into a dish (a powder already)", in.name);
@@ -1838,6 +1865,15 @@ namespace Brew
 			if (g_inMortar >= 0) {
 				const auto& r = f.At(g_inMortar);
 				const auto& in = g_ings[g_inMortar];
+				if (in.paste) {
+					if (r.ground < 0.03) {
+						return fmt::format("Hold the pestle and knock the {} apart into its cloves", in.name);
+					}
+					if (r.ground < r.Target() - 0.06) {
+						return fmt::format("Keep crushing the {} cloves down to a smooth paste", in.name);
+					}
+					return "A smooth paste. Drag the mortar by its rim to a dish to scrape it out";
+				}
 				if (r.Paste()) {
 					return "Ground to paste. Drag the mortar by its rim to a dish to tip it out";
 				}
@@ -2315,7 +2351,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
