@@ -102,7 +102,9 @@ namespace Brew
 			Dish,        // carried over the flask, pouring
 			Knob,        // the burner's knob, turned
 			Vial,        // slid under the spout or away
-			Squeeze,     // berries squeezed in their dish
+			Squeeze,     // (unused)
+			Muddle,      // the juicing bowl's pestle, crushing berries
+			Juicer,      // the juicing bowl, carried to a dish to tip the juice in
 			Cork         // carried to the vial's mouth to stopper it
 		};
 
@@ -141,6 +143,7 @@ namespace Brew
 				Rack,
 				Held,
 				Mortar,
+				Juicer,  // in the juicing bowl, being crushed
 				Dish
 			} at = At::Rack;
 			int    dish = -1;
@@ -149,6 +152,7 @@ namespace Brew
 
 		struct Props
 		{
+			Scene::Id juicer = -1, muddler = -1;
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, knob = -1, knobPost = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
 					  slop = -1, vial = -1, vialLiquid = -1, cork = -1, result = -1;
 			std::vector<Scene::Id> dishes;
@@ -200,6 +204,8 @@ namespace Brew
 		int    g_held = -1;     // the ingredient or dish held
 		Vec3   g_carry;         // where the held thing is
 		int    g_inMortar = -1;  // the ingredient in the mortar
+		int    g_inJuicer = -1;  // the berries in the juicing bowl
+		Vec3   g_muddleTip;      // the juicing bowl's pestle's end
 		Vec3   g_pestleTip;
 		double g_travel = 0.0;   // pestle travel since the last grinding sound
 		double g_grabY = 0.0, g_wickAt = 0.0;
@@ -260,6 +266,7 @@ namespace Brew
 
 		// ---------------------------------------------------------------- where things are
 		Vec3   MortarAt() { return { L::kMortarX, L::kMortarY, 0.0 }; }
+		Vec3   JuicerAt() { return { L::kJuicerX, L::kJuicerY, 0.0 }; }
 		Vec3   DishAt(int a_k) { return { L::kDishX0 + a_k * L::kDishStep, L::kDishY, 0.0 }; }
 		Vec3   RackAt(int a_k) { return { L::kRackX, L::kRackY0 + a_k * L::kRackStep, 0.0 }; }
 		Vec3   MouthAt() { return { L::kFlaskX, L::kFlaskY, L::kNeckTop }; }
@@ -519,6 +526,19 @@ namespace Brew
 			if (P.pestle < 0) {
 				P.pestle = Ours("Pestle");
 			}
+			// the juicing bowl and its own pestle, when there are berries to crush
+			bool juice = false;
+			for (const auto& in : g_ings) {
+				juice |= in.Juice();
+			}
+			if (juice) {
+				P.juicer = KitAdd(Kit::Role::Dish);
+				Settle(P.juicer, Kit::Role::Dish, JuicerAt(), { 2 * L::kJuicerR, 2 * L::kJuicerR, 0.0 }, 0.0, false, JuicerAt());
+				if (!Game(Kit::Role::Dish)) {
+					Scene::Place(P.juicer, JuicerAt(), {}, static_cast<float>(L::kJuicerR / L::kDishR));
+				}
+				P.muddler = Ours("Pestle");
+			}
 			// the dishes along the front
 			for (int k = 0; k < static_cast<int>(g_brew.ings.size()); ++k) {
 				const auto id = KitAdd(Kit::Role::Dish);
@@ -609,6 +629,9 @@ namespace Brew
 							if (in.contents >= 0) {
 								Scene::LookOf(in.contents).onlyFlat = true;
 								Scene::Hide(in.contents, true);
+					if (in.Juice()) {
+						Scene::Hide(in.pool, true);
+					}
 							}
 						}
 						spdlog::info("Lab: the {} comes in its own bowl: set out as its dish", in.name);
@@ -661,6 +684,8 @@ namespace Brew
 			g_hold = Hold::None;
 			g_held = -1;
 			g_inMortar = -1;
+			g_inJuicer = -1;
+			g_muddleTip = JuicerAt() + Vec3{ 0.6, 0.5, 0.5 };
 			g_pestleTip = MortarAt() + Vec3{ 0.8, 0.4, FloorZ() };
 			g_travel = 0.0;
 			g_head = 0.0;
@@ -918,14 +943,26 @@ namespace Brew
 				g_hold = Hold::Pestle;
 				return;
 			}
-			// a dish with powder in it (or berries still to squeeze)
-			if (const int d = DishUnder(mx, my); d >= 0) {
-				const int i = IngInDish(d);
-				if (i >= 0 && g_ings[i].Juice() && g_ings[i].squeezed < 0.98) {
-					g_hold = Hold::Squeeze;
-					g_held = d;
+			// the juicing bowl: its pestle (by its handle, or anywhere in it with berries in), or the bowl by its rim
+			if (P.juicer >= 0) {
+				const Vec3 top = g_muddleTip + Vec3{ 0.2, 0.3, 1.0 }.Normalized() * (L::kPestleLen * 0.85);
+				if (NearScreen(top, mx, my, 1.3, 24.0f) || (g_inJuicer >= 0 && NearScreen(JuicerAt() + Vec3{ 0, 0, 0.6 }, mx, my, L::kJuicerR * 0.6, 26.0f))) {
+					g_hold = Hold::Muddle;
 					return;
 				}
+				if (g_inJuicer >= 0 && NearScreen(JuicerAt() + Vec3{ 0, 0, 0.8 }, mx, my, L::kJuicerR + 0.6, 34.0f)) {
+					if (g_ings[g_inJuicer].squeezed < 0.05) {
+						Toast("Crush them with the pestle first");
+						return;
+					}
+					g_hold = Hold::Juicer;
+					g_carry = JuicerAt();
+					return;
+				}
+			}
+			// a dish with powder in it
+			if (const int d = DishUnder(mx, my); d >= 0) {
+				const int i = IngInDish(d);
 				if (i >= 0 && g_ings[i].left > 0.02) {
 					if (g_flask->HeadOn()) {
 						Toast("Lift the alembic's head off to pour");
@@ -964,7 +1001,21 @@ namespace Brew
 		{
 			switch (g_hold) {
 			case Hold::Ingredient:
-				if (g_held >= 0 && !g_ings[g_held].Grinds()) {
+				if (g_held >= 0 && g_ings[g_held].Juice()) {
+					// berries: into the juicing bowl, to be crushed
+					auto& in = g_ings[g_held];
+					in.at = Ing::At::Rack;
+					if (P.juicer >= 0 && g_inJuicer < 0 && NearScreen(JuicerAt() + Vec3{ 0, 0, 0.8 }, mx, my, L::kJuicerR + 0.6, 34.0f)) {
+						in.at = Ing::At::Juicer;
+						in.squeezed = 0.0;
+						g_inJuicer = g_held;
+						Audio::Take("squish_", 0.35f);
+					} else if (g_inJuicer >= 0) {
+						Toast("Tip the juicing bowl out into a dish first");
+					} else if (DishUnder(mx, my) >= 0 || OverMortar(mx, my)) {
+						Toast(fmt::format("Crush the {} in the juicing bowl, with its own pestle", in.name));
+					}
+				} else if (g_held >= 0 && !g_ings[g_held].Grinds()) {
 					// a liquid or a powder: straight into a dish
 					auto&     in = g_ings[g_held];
 					const int d = DishUnder(mx, my);
@@ -1037,6 +1088,22 @@ namespace Brew
 			case Hold::Knob:
 				Audio::Take("knob_", 0.6f);
 				break;
+			case Hold::Juicer:
+				// over an empty dish: the juice tipped in (as much as was crushed out)
+				if (g_overDish >= 0 && g_inJuicer >= 0 && IngInDish(g_overDish) < 0) {
+					auto& in = g_ings[g_inJuicer];
+					in.at = Ing::At::Dish;
+					in.dish = g_overDish;
+					in.left = kDishFull * Clamp(in.squeezed, 0.0, 1.0);
+					in.squeezed = 1.0;  // (what's left of the berries stays in the juicing bowl's dregs)
+					const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
+					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 10, col, 0.6, -1.0, 0.12f, 0.9);
+					Audio::Take("plop_", 0.6f);
+					g_inJuicer = -1;
+				} else if (g_overDish >= 0) {
+					Toast("That dish already has something in it");
+				}
+				break;
 			case Hold::Cork:
 				// over the vial's mouth: pushed in, and the brew's done
 				if (NearScreen(g_vialAt + Vec3{ 0, 0, L::kVialH + 0.4 }, mx, my, 1.4, 34.0f)) {
@@ -1082,6 +1149,36 @@ namespace Brew
 				break;
 			case Hold::Knob:
 				g_burner.SetWick(g_wickAt + (g_grabY - my) * 0.0035 / (std::max)(0.3f, g_ui));
+				break;
+			case Hold::Juicer:
+				if (OnPlane(mx, my, 3.0, x, y)) {
+					g_carry = { x, y, 3.0 };
+				}
+				g_overDish = DishUnder(mx, my);
+				break;
+			case Hold::Muddle:
+				if (OnPlane(mx, my, 0.5, x, y)) {
+					const Vec3   c = JuicerAt() + Vec3{ 0, 0, 0.5 };
+					Vec3         d{ x - c.x, y - c.y, 0.0 };
+					const double r = std::hypot(d.x, d.y), lim = L::kJuicerR - 1.1;
+					if (r > lim) {
+						d = d * (lim / r);
+					}
+					const Vec3   next = c + d;
+					const double moved = std::hypot(next.x - g_muddleTip.x, next.y - g_muddleTip.y);
+					g_muddleTip = next;
+					if (g_inJuicer >= 0 && moved > 0.0) {
+						auto& in = g_ings[g_inJuicer];
+						in.squeezed = (std::min)(1.0, in.squeezed + (std::min)(moved, 40.0 * dt) * 0.012);
+						g_travel += moved;
+						if (g_travel > 2.4) {
+							g_travel = 0.0;
+							Audio::Take("squish_", 0.5f, 0.1f);
+							const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
+							Spray(g_muddleTip + Vec3{ 0, 0, 0.4 }, 3, col, 1.2, 2.0, 0.08f, 0.6);
+						}
+					}
+				}
 				break;
 			case Hold::Cork:
 				if (OnPlane(mx, my, L::kVialH + 1.5, x, y)) {
@@ -1226,7 +1323,7 @@ namespace Brew
 				}
 			}
 			// the mortar tips over a dish it's held over
-			g_tipT += Clamp(((g_hold == Hold::Mortar && g_overDish >= 0) ? 1.0 : 0.0) - g_tipT, -dt * 4.0, dt * 4.0);
+			g_tipT += Clamp((((g_hold == Hold::Mortar || g_hold == Hold::Juicer) && g_overDish >= 0) ? 1.0 : 0.0) - g_tipT, -dt * 4.0, dt * 4.0);
 
 			// drops off the spout
 			int intoVial = 0;
@@ -1479,6 +1576,73 @@ namespace Brew
 					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)) * (in.paste ? 0.8 : 1.0), rg.Paste() || in.paste, T);
 				}
 			}
+			// ---- the juicing bowl: at home, or carried and tipping its juice into a dish; its pestle; the berries in it
+			if (P.juicer >= 0) {
+				Vec3 base = JuicerAt();
+				Quat T{};
+				if (g_hold == Hold::Juicer) {
+					base = g_carry;
+					if (g_overDish >= 0) {
+						const Vec3   to = DishAt(g_overDish) - base;
+						const double ang = std::atan2(to.y, to.x);
+						T = RotZ(ang) * RotY(Smooth(g_tipT) * 1.7) * RotZ(-ang);
+						base = base + Vec3{ 0, 0, 2.0 * g_tipT };
+					}
+				}
+				const double jr = L::kJuicerR / L::kDishR;
+				if (Game(Kit::Role::Dish)) {
+					Pose p;
+					if (FitBox(P.juicer, Kit::Get(Kit::Role::Dish), JuicerAt(), { 2 * L::kJuicerR, 2 * L::kJuicerR, 0.0 }, 0.0, false, p)) {
+						p.pos = base + T.Rotate(p.pos - JuicerAt());
+						p.q = T * p.q;
+						Apply(P.juicer, p);
+					}
+				} else {
+					Scene::Place(P.juicer, base, T, static_cast<float>(jr));
+				}
+				const double jh = DishHeight(P.juicer) * (Game(Kit::Role::Dish) ? 1.0 : jr);
+				// its pestle: in your hand crushing, leaning in the bowl, or laid by while the bowl's carried
+				if (g_hold == Hold::Juicer) {
+					LayAlong(P.muddler, JuicerAt() + Vec3{ 2.5, 4.0, 0.5 }, { 1.0, 0.3, 0.0 }, L::kPestleLen * 0.85);
+				} else {
+					const Vec3 off = g_muddleTip - (JuicerAt() + Vec3{ 0, 0, 0.5 });
+					const Vec3 dir = Vec3{ 0.2 + off.x * 0.06, 0.3 + off.y * 0.06, 1.0 }.Normalized();
+					LayAlong(P.muddler, g_muddleTip + dir * (L::kPestleLen * 0.85 * 0.5), dir, L::kPestleLen * 0.85);
+				}
+				if (g_inJuicer >= 0) {
+					auto&        in = g_ings[g_inJuicer];
+					const double sq = in.squeezed;
+					const Vec3   floor = base + T.Rotate(Vec3{ 0, 0, jh * 0.22 });
+					// the berries, crushed smaller and flatter
+					const Scene::Id b = in.whole >= 0 ? in.whole : in.standIn;
+					if (b >= 0 && sq < 0.97) {
+						if (in.whole >= 0) {
+							const double len = 3.0 * (1.0 - 0.65 * sq);
+							LayAlong(in.whole, floor + T.Rotate(Vec3{ 0, 0, LieHeight(in.whole, len) * 0.5 * (1.0 - 0.5 * sq) }), T.Rotate({ 1, 0.25, 0 }), len, 0.0);
+						} else {
+							Scene::Place(in.standIn, floor, T, static_cast<float>(0.9 * (1.0 - 0.5 * sq)));
+							Scene::Stretch(in.standIn, 1.0f, 1.0f, static_cast<float>(1.0 - 0.6 * sq));
+							Scene::Hide(in.standIn, false);
+						}
+					} else if (b >= 0) {
+						Scene::Hide(b, true);
+					}
+					// their juice, pooling as they're crushed (tipping with the bowl, gone into the stream once it's over)
+					if (in.pool >= 0) {
+						const double tip = g_hold == Hold::Juicer ? Smooth(g_tipT) : 0.0;
+						const double r = L::kJuicerR * (0.25 + 0.3 * sq) * (1.0 - 0.6 * tip);
+						Scene::Hide(in.pool, sq < 0.04 || tip > 0.7);
+						Scene::Place(in.pool, floor + T.Rotate(Vec3{ 0, 0, 0.05 + 0.25 * sq }), T, 1.0f);
+						Scene::Stretch(in.pool, static_cast<float>(r), static_cast<float>(r), 1.0f);
+						auto& lk = Scene::LookOf(in.pool);
+						lk.lift[0] = in.colour[0], lk.lift[1] = in.colour[1], lk.lift[2] = in.colour[2], lk.lift[3] = 0.95f;
+						lk.shadow = false;
+						lk.unshadowed = true;
+						lk.occludes = false;
+						lk.fx[3] = 0.8f;
+					}
+				}
+			}
 			// ---- the ingredients: on the rack, carried, or done with
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				auto& in = g_ings[i];
@@ -1524,7 +1688,9 @@ namespace Brew
 					}
 					Scene::Hide(in.powder, true);
 				} else {
-					Scene::Hide(in.standIn, true);
+					if (in.at != Ing::At::Juicer) {
+						Scene::Hide(in.standIn, true);  // (in the juicing bowl it's drawn there)
+					}
 					if (in.at != Ing::At::Mortar) {
 						Scene::Hide(in.cloves, true);
 					}
@@ -1571,7 +1737,7 @@ namespace Brew
 					auto&        in = g_ings[i];
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
 					const double dh = DishHeight(id);
-					if (in.Juice() && in.squeezed < 0.97 && (in.whole >= 0 || in.standIn >= 0)) {
+					if (false && in.Juice() && in.squeezed < 0.97 && (in.whole >= 0 || in.standIn >= 0)) {
 						// the berries in the dish, pressed smaller as their juice runs out round them
 						const double sq = in.squeezed + (g_hold == Hold::Squeeze && g_held == d ? 0.04 * std::sin(g_clock * 18.0) : 0.0);
 						if (in.whole >= 0) {
@@ -1896,10 +2062,10 @@ namespace Brew
 				const auto& in = g_ings[i];
 				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) :
 				                  in.paste ? fmt::format("Crush the {} to a paste", in.name) :
-				                  in.Juice() ? fmt::format("Squeeze the {} in a dish", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
+				                  in.Juice() ? fmt::format("Crush the {} in the juicing bowl, the juice into a dish", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
 				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
 				                                fmt::format("The {} into a dish (a powder already)", in.name);
-				out.push_back({ text, in.at == Ing::At::Dish && (!in.Juice() || in.squeezed >= 0.98) });
+				out.push_back({ text, in.at == Ing::At::Dish });
 			}
 			out.push_back({ "Bring the water to a simmer", g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
@@ -1930,13 +2096,16 @@ namespace Brew
 			if (g_hold == Hold::Cork) {
 				return "Over the vial's mouth: let go to stopper it";
 			}
-			if (g_hold == Hold::Squeeze) {
-				return "Squeezing... keep holding till they're dry";
+			if (g_hold == Hold::Muddle) {
+				return "Press round the bowl: the more you crush them, the more juice";
 			}
-			for (const auto& in : g_ings) {
-				if (in.at == Ing::At::Dish && in.Juice() && in.squeezed < 0.98) {
-					return fmt::format("Hold the mouse on the dish to squeeze the {}", in.name);
-				}
+			if (g_hold == Hold::Juicer) {
+				return "Over an empty dish: let go to tip the juice in";
+			}
+			if (g_inJuicer >= 0) {
+				const auto& in = g_ings[g_inJuicer];
+				return in.squeezed < 0.9 ? fmt::format("Hold the juicing bowl's pestle and crush the {} for their juice", in.name) :
+				                           "Crushed dry. Drag the juicing bowl by its rim to a dish to tip the juice in";
 			}
 			if (g_inMortar >= 0) {
 				const auto& r = f.At(g_inMortar);
@@ -1968,7 +2137,10 @@ namespace Brew
 			}
 			if (anyRack && !anyDish) {
 				for (const auto& in : g_ings) {
-					if (in.at == Ing::At::Rack && !in.Grinds()) {
+					if (in.at == Ing::At::Rack && in.Juice() && g_inJuicer < 0) {
+						return fmt::format("Drag the {} into the juicing bowl", in.name);
+					}
+					if (in.at == Ing::At::Rack && !in.Grinds() && !in.Juice()) {
 						return fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
 					}
 				}
@@ -2252,7 +2424,7 @@ namespace Brew
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
-				"Berries and grapes are juiced: drag them onto a dish and hold the mouse on it to squeeze them dry.",
+				"Berries and grapes are juiced: drag them into the juicing bowl, crush them with its own pestle, and tip the juice into a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
 				"Heat: drag the burner's knob up. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",

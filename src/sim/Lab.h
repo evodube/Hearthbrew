@@ -52,6 +52,9 @@ namespace hb
 		constexpr double kMortarR = 4.2, kMortarIn = 3.0, kMortarFloor = 1.0, kMortarRim = 3.6;
 		constexpr double kPestleLen = 7.0;
 
+		// the juicing bowl (berries crushed with a pestle of its own), at the front on the left
+		constexpr double kJuicerX = -19.0, kJuicerY = -13.0, kJuicerR = 3.2;
+
 		// the dishes the powders wait in, along the front
 		constexpr double kDishY = -12.0, kDishX0 = -5.0, kDishStep = 5.6, kDishR = 2.4;
 

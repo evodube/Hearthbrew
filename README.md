@@ -18,7 +18,7 @@ effects it has. Every ingredient and effect in your game is used as it is, the g
 | Step | What you do | What you read it from |
 | --- | --- | --- |
 | Grind | Drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. Drag the mortar over a dish to tip it out. | The powder in the mortar |
-| (or juice) | Berries and grapes are juiced: drag them onto a dish and hold the mouse on it to squeeze them dry, then pour the juice. | The berries shrinking in their juice |
+| (or juice) | Berries and grapes are juiced: drag them into the juicing bowl (front left, with a pestle of its own), crush them with it (the more you crush, the more juice), then drag the bowl by its rim over a dish to tip the juice in. | The berries crushed flat in their juice |
 | (or not) | Eggs, oils, blood, venom, ichor, ectoplasm, fat, honey, jelly and sap need no grinding: drag them straight onto a dish, cracked or poured. Dusts, salts and bone meal are powders already: straight onto a dish too. Only what's ground is judged on its grind. | |
 | Heat | Drag the burner's knob up to bring the flask of water to a simmer, and keep it there. | The bubbles and the steam |
 | Measure and add | Carry each dish over the flask's neck to pour a dose (about two thirds of the dish), hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling into the water |
