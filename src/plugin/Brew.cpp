@@ -100,6 +100,10 @@ namespace Brew
 			Ingredient,  // carried from the rack to the mortar
 			Pestle,      // grinding
 			Mortar,      // carried to a dish, to tip the powder out
+			Knife,       // chopping on the board
+			Board,       // the cutting board, carried to the paste mortar to tip what's chopped in
+			Mash,        // the paste mortar's pestle, mashing what's chopped to a paste
+			Paster,      // the paste mortar, carried to a dish to scrape the paste in
 			Dish,        // carried over the flask, pouring
 			Coal,        // a lump of charcoal, carried from the dish to the brazier's pan
 			Taper,       // the taper: lit at the candle, carried to the coals
@@ -135,6 +139,11 @@ namespace Brew
 			bool                ready = false;  // it comes in a bowl of its own (bone meal): set out as its dish, ready to pour
 			double              crackT = -1.0;  // time since it was cracked (-1: not yet)
 			Scene::Id           shellA = -1, shellB = -1, yolk = -1, white = -1;
+			// chopped: its pieces (each its own mesh, cut between two of the knife's strokes) and where the strokes fell,
+			// along it from its middle
+			std::vector<Scene::Id> bits, cores;  // (each piece's solid inside, its cut faces drawn: Hearthcooking's)
+			std::vector<double>    cuts;
+			int                    chops = 0;
 			// what's inside it, by the kind of egg: a bird's yolk and white; a spider's or a chaurus's goo (in its own
 			// shell's texture, tinted)
 			float               yolkCol[3]{ 1.0f, 0.62f, 0.08f };
@@ -147,6 +156,7 @@ namespace Brew
 			bool                powderKnown = false;
 			float               dust[3]{ 0.86f, 0.82f, 0.72f };  // the colour it grinds to
 			bool Grinds() const { return prep == Potions::Prep::Grind; }
+			bool Chops() const { return prep == Potions::Prep::Chop; }
 			bool Liquid() const { return prep == Potions::Prep::Liquid || prep == Potions::Prep::Juice; }  // (poured as a liquid)
 			bool Juice() const { return prep == Potions::Prep::Juice; }
 			double squeezed = 0.0;  // berries: how much of their juice is out (0..1)
@@ -155,6 +165,8 @@ namespace Brew
 				Rack,
 				Held,
 				Mortar,
+				Board,   // on the cutting board, being chopped
+				Paster,  // in the paste mortar, being mashed
 				Juicer,  // in the juicing bowl, being crushed
 				Dish
 			} at = At::Rack;
@@ -167,6 +179,8 @@ namespace Brew
 		struct Props
 		{
 			Scene::Id juicer = -1, muddler = -1;
+			Scene::Id board = -1, knife = -1;  // the cutting board and its knife (when anything's chopped)
+			Scene::Id paster = -1, masher = -1;  // the paste mortar and its pestle
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
 					  slop = -1, vial = -1, vialCollar = -1, vialLiquid = -1, cork = -1, result = -1;
 			// The vial as the very potion being brewed: its own mesh (whatever mod replaced it), twice - the empty
@@ -244,6 +258,15 @@ namespace Brew
 		int    g_held = -1;     // the ingredient or dish held
 		Vec3   g_carry;         // where the held thing is
 		int    g_inMortar = -1;  // the ingredient in the mortar
+		int    g_onBoard = -1;   // the ingredient on the cutting board
+		int    g_inPaster = -1;  // in the paste mortar
+		bool   g_overPaster = false;  // the board's held over it
+		Vec3   g_mashTip;        // its pestle's end
+		double g_knifeX = 0.0;   // the knife over the board (along it)
+		double g_lastCut = 1e9;  // where it last came down
+		double g_chopAt = -10.0; // when
+		constexpr double kChopLen = 4.4;  // what's chopped, laid along the board
+		constexpr int    kMaxBits = 8;    // pieces drawn (more strokes mince them smaller)
 		int    g_inJuicer = -1;  // the berries in the juicing bowl
 		Vec3   g_muddleTip;      // the juicing bowl's pestle's end
 		Vec3   g_pestleTip;
@@ -309,6 +332,10 @@ namespace Brew
 		// ---------------------------------------------------------------- where things are
 		Vec3   MortarAt() { return { L::kMortarX, L::kMortarY, 0.0 }; }
 		Vec3   JuicerAt() { return { L::kJuicerX, L::kJuicerY, 0.0 }; }
+		Vec3   BoardAt() { return { L::kBoardX, L::kBoardY, 0.0 }; }
+		Vec3   KnifeRestAt() { return { L::kKnifeX, L::kKnifeY, 0.0 }; }
+		Vec3   PasterAt() { return { L::kPasteX, L::kPasteY, 0.0 }; }
+		double PasteFloor() { return (L::kMortarFloor + 0.25) * L::kPasteK; }
 		Vec3   DishAt(int a_k) { return { L::kDishX0 + a_k * L::kDishStep, L::kDishY, 0.0 }; }
 		Vec3   RackAt(int a_k) { return { L::kRackX, L::kRackY0 + a_k * L::kRackStep, 0.0 }; }
 		Vec3   MouthAt() { return { L::kFlaskX, L::kFlaskY, L::kNeckTop }; }
@@ -531,6 +558,186 @@ namespace Brew
 			Lie lie;
 			return a_id >= 0 && LieOf(a_id, lie) ? lie.d[2] * a_len / lie.d[0] : 1.0;
 		}
+
+		// ---- chopping: the board's top, the pieces of what's chopped
+		double BoardTop()
+		{
+			Pose p;
+			Vec3 mn, mx;
+			if (Game(Kit::Role::Board) && Scene::Bounds(P.board, mn, mx) &&
+				FitBox(P.board, Kit::Get(Kit::Role::Board), {}, { L::kBoardW, L::kBoardD, 0.0 }, 0.0, false, p)) {
+				return (std::max)(0.2, (mx.z - mn.z) * p.s);
+			}
+			return L::kBoardH;
+		}
+
+		// What's inside it, where it's cut: a colour and a texture (a section across it, one along: Hearthcooking's way)
+		ID3D11ShaderResourceView* FleshOf(const Ing& a_in, float (&a_rgb)[3])
+		{
+			std::string n = a_in.name;
+			std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			auto has = [&](std::initializer_list<const char*> ws) {
+				for (const char* w : ws) {
+					if (n.find(w) != std::string::npos) {
+						return true;
+					}
+				}
+				return false;
+			};
+			const char* tex = "mushroom";
+			float       c[3] = { 0.92f, 0.88f, 0.78f };
+			if (has({ "heart" })) {
+				tex = "heart", c[0] = 0.48f, c[1] = 0.08f, c[2] = 0.1f;
+			} else if (has({ "eye" })) {
+				tex = "eye", c[0] = 0.3f, c[1] = 0.26f, c[2] = 0.22f;
+			} else if (has({ " ear", "ear " }) || n.rfind("ear") == n.size() - 3) {
+				tex = "ear", c[0] = 0.86f, c[1] = 0.66f, c[2] = 0.62f;
+			} else if (has({ "flesh", "meat", "tail", "toe", "hide", "liver", "tongue" })) {
+				tex = "flesh", c[0] = 0.69f, c[1] = 0.26f, c[2] = 0.27f;
+			} else if (has({ "glow" })) {
+				tex = "glowcap", c[0] = 0.84f, c[1] = 0.92f, c[2] = 0.94f;
+			} else if (has({ "lichen", "fungal", "fungus", "rot", "tapinella", "pholiota", "spawn" })) {
+				tex = "fungus", c[0] = 0.88f, c[1] = 0.81f, c[2] = 0.67f;
+			}
+			std::memcpy(a_rgb, c, sizeof(c));
+			return Scene::Texture(fmt::format("textures\\Hearthbrew\\flesh_{}.dds", tex).c_str());
+		}
+
+		// Its pieces: its own mesh, once for each piece (each drawn cut down to its piece), and each piece's solid
+		void MakeBits(Ing& a_in)
+		{
+			if (!a_in.bits.empty() || a_in.whole < 0) {
+				return;
+			}
+			const auto& m = a_in.tried < static_cast<int>(a_in.meshes.size()) ? a_in.meshes[a_in.tried] : a_in.model;
+			for (int k = 0; k < kMaxBits; ++k) {
+				const auto id = Scene::Add(m);
+				if (id < 0) {
+					break;
+				}
+				if (m == a_in.model) {
+					Swaps(id, a_in.form);
+				}
+				if (a_in.relaxed) {
+					Scene::Relax(id);
+				}
+				Scene::Hide(id, true);
+				a_in.bits.push_back(id);
+				const auto core = Ours("Hull");
+				Scene::Hide(core, true);
+				a_in.cores.push_back(core);
+			}
+			float rgb[3];
+			FleshOf(a_in, rgb);
+			std::memcpy(a_in.dust, rgb, sizeof(rgb));  // (its paste: the colour inside it)
+		}
+
+		// One piece: the whole's own mesh laid in the frame a_f (x along it) with the whole's middle at a_c and a_len
+		// long, cut to [a_a, a_b] along it (+-1e9: not cut there); inside it its solid, whose cut faces are drawn
+		// (Hearthcooking's PlacePiece)
+		void PlaceBit(Ing& a_in, int a_k, const Vec3& a_c, const Quat& a_f, double a_len, double a_a, double a_b)
+		{
+			const auto id = a_in.bits[a_k], core = a_k < static_cast<int>(a_in.cores.size()) ? a_in.cores[a_k] : -1;
+			Lie        lie;
+			if (!LieOf(id, lie)) {
+				Scene::Hide(id, true);
+				Scene::Hide(core, true);
+				return;
+			}
+			const double s = a_len / lie.d[0];
+			const Quat   q = a_f * lie.q;
+			Scene::Place(id, a_c - q.Rotate(lie.c) * s, q, static_cast<float>(s));
+			Scene::StretchWorld(id, 1.0f, 1.0f, 1.0f);
+			Scene::Hide(id, false);
+			const bool cut = std::abs(a_a) < 1e6 || std::abs(a_b) < 1e6;
+			const double box[6] = { a_a, a_b, -1e9, 1e9, -1e9, 1e9 };
+			auto clipTo = [&](Scene::Look& lk, bool a_on) {
+				for (int k = 0; k < 6; ++k) {
+					const int    axis = k / 2;
+					const bool   hi = (k & 1) != 0;
+					const double v = box[k];
+					const Vec3   n = a_f.Rotate({ axis == 0 ? 1.0 : 0.0, axis == 1 ? 1.0 : 0.0, axis == 2 ? 1.0 : 0.0 }) * (hi ? 1.0 : -1.0);
+					const bool   on = a_on && std::abs(v) < 1e6;
+					lk.clips[k][0] = on ? static_cast<float>(n.x) : 0.0f;
+					lk.clips[k][1] = on ? static_cast<float>(n.y) : 0.0f;
+					lk.clips[k][2] = on ? static_cast<float>(n.z) : 0.0f;
+					lk.clips[k][3] = static_cast<float>(n.Dot(a_c) + (hi ? v : -v));
+				}
+				std::memset(lk.shape, 0, sizeof(lk.shape));
+			};
+			float      fl[3];
+			auto*      tex = FleshOf(a_in, fl);
+			auto&      lk = Scene::LookOf(id);
+			clipTo(lk, cut);
+			std::copy(fl, fl + 3, lk.flesh);
+			lk.flesh[3] = cut ? 3.0f : 0.0f;  // seen from inside, the skin shows its flesh
+			lk.fleshTex = tex;
+			if (core < 0) {
+				return;
+			}
+			if (!cut) {
+				Scene::Hide(core, true);
+				return;
+			}
+			// the solid: a box round the piece, within the whole's size; its cut faces drawn where they're inside the mesh
+			const double R[3] = { a_len * 0.5, (std::max)(0.05, lie.d[1] * s * 0.5), (std::max)(0.05, lie.d[2] * s * 0.5) };
+			const double lo[3] = { (std::max)(a_a, -R[0]), -R[1], -R[2] }, hi[3] = { (std::min)(a_b, R[0]), R[1], R[2] };
+			if (hi[0] <= lo[0]) {
+				Scene::Hide(core, true);
+				return;
+			}
+			const Vec3 mid{ (lo[0] + hi[0]) * 0.5, 0.0, 0.0 };
+			Scene::Place(core, a_c + a_f.Rotate(mid), a_f, 1.0f);
+			Scene::Stretch(core, static_cast<float>((hi[0] - lo[0]) * 1.04), static_cast<float>((hi[1] - lo[1]) * 1.04), static_cast<float>((hi[2] - lo[2]) * 1.04));
+			Scene::Hide(core, false);
+			auto& cl = Scene::LookOf(core);
+			clipTo(cl, true);
+			std::copy(fl, fl + 3, cl.flesh);
+			cl.flesh[3] = 4.0f;
+			cl.fleshTex = tex;
+			cl.shadow = false;
+			const Vec3 axv[3] = { a_f.Rotate({ 1, 0, 0 }) * (1.0 / (R[0] * 1.01)), a_f.Rotate({ 0, 1, 0 }) * (1.0 / (R[1] * 1.01)), a_f.Rotate({ 0, 0, 1 }) * (1.0 / (R[2] * 1.01)) };
+			for (auto* look : { &cl, &lk }) {
+				look->shape[0][0] = static_cast<float>(a_c.x);
+				look->shape[0][1] = static_cast<float>(a_c.y);
+				look->shape[0][2] = static_cast<float>(a_c.z);
+				look->shape[0][3] = 2.0f;
+				for (int j = 0; j < 3; ++j) {
+					look->shape[j + 1][0] = static_cast<float>(axv[j].x);
+					look->shape[j + 1][1] = static_cast<float>(axv[j].y);
+					look->shape[j + 1][2] = static_cast<float>(axv[j].z);
+				}
+			}
+		}
+
+		// The pieces, each between two of the knife's strokes (a_len long in all): piece k's middle at a_at(k, n, a, b),
+		// the piece lying along a_frameOf(k)'s x; only the first a_show drawn, each shrunk by a_shrink
+		template <class At, class Frame>
+		void DrawBits(Ing& a_in, double a_len, int a_show, At a_at, Frame a_frameOf, double a_shrink = 1.0)
+		{
+			std::vector<double> edges{ -a_len * 0.5 };
+			std::vector<double> cuts = a_in.cuts;
+			std::sort(cuts.begin(), cuts.end());
+			for (double c : cuts) {
+				edges.push_back(c * a_len / kChopLen);
+			}
+			edges.push_back(a_len * 0.5);
+			const int n = static_cast<int>(edges.size()) - 1;
+			for (int k = 0; k < static_cast<int>(a_in.bits.size()); ++k) {
+				const auto core = k < static_cast<int>(a_in.cores.size()) ? a_in.cores[k] : -1;
+				if (k >= n || k >= a_show || a_shrink < 0.05) {
+					Scene::Hide(a_in.bits[k], true);
+					Scene::Hide(core, true);
+					continue;
+				}
+				const double a = edges[k] * a_shrink, b = edges[k + 1] * a_shrink, c = (a + b) * 0.5;
+				const Quat   F = a_frameOf(k);
+				const Vec3   P = a_at(k, n, a, b);
+				const Vec3   M = P - F.Rotate(Vec3{ c, 0, 0 });  // (the whole's middle, so this piece's middle lands at P)
+				PlaceBit(a_in, k, M, F, a_len * a_shrink, k > 0 ? a : -1e9, k < n - 1 ? b : 1e9);
+			}
+		}
+
 
 		// ---------------------------------------------------------------- building the lab
 		// The candle's flame: on its wick, at the top of the candle as it's fitted on the bench
@@ -820,6 +1027,22 @@ namespace Brew
 				}
 				P.muddler = Ours("Pestle");
 			}
+			// the cutting board and its knife, when anything's chopped
+			bool chop = false;
+			for (const auto& in : g_ings) {
+				chop |= in.Chops();
+			}
+			if (chop) {
+				P.board = KitAdd(Kit::Role::Board);
+				Settle(P.board, Kit::Role::Board, BoardAt(), { L::kBoardW, L::kBoardD, 0.0 }, 0.0, false, BoardAt());
+				P.knife = KitAdd(Kit::Role::Knife);
+				Scene::Hide(P.knife, true);
+				P.paster = Ours("Mortar");
+				P.masher = Ours("Pestle");
+				Scene::Place(P.paster, PasterAt(), RotZ(0.6), static_cast<float>(L::kPasteK));
+				auto& pl = Scene::LookOf(P.paster);
+				pl.tint[0] = 0.8f, pl.tint[1] = 0.74f, pl.tint[2] = 0.66f;  // (a warmer, darker stone than the other)
+			}
 			// the dishes along the front
 			for (int k = 0; k < static_cast<int>(g_brew.ings.size()); ++k) {
 				const auto id = KitAdd(Kit::Role::Dish);
@@ -1065,12 +1288,21 @@ namespace Brew
 			}
 			bool grind[hb::Flask::kMax]{};
 			for (int k = 0; k < static_cast<int>(g_ings.size()) && k < hb::Flask::kMax; ++k) {
-				grind[k] = g_ings[k].Grinds();
+				grind[k] = g_ings[k].Grinds() || g_ings[k].Chops();
 			}
 			g_flask = std::make_unique<hb::Flask>(hard.data(), static_cast<int>(hard.size()), grind);
 			for (int k = 0; k < g_flask->Count(); ++k) {
 				g_flask->At(k).paste = g_ings[k].paste;
+				g_flask->At(k).chop = g_ings[k].Chops();
+				if (g_ings[k].Chops()) {
+					g_flask->At(k).paste = true;
+					g_ings[k].paste = false;  // (its look: chopped pieces, then a paste in the second mortar)
+				}
 			}
+			g_onBoard = -1;
+			g_inPaster = -1;
+			g_mashTip = PasterAt() + Vec3{ 0.5, 0.3, PasteFloor() };
+			g_lastCut = 1e9;
 			g_brazier = hb::Brazier{};
 			g_taperLit = false;
 			g_taperHeld = 0.0;
@@ -1287,6 +1519,43 @@ namespace Brew
 				Audio::Take("coal_", 0.35f);
 				return;
 			}
+			// the knife (something on the board: chopping), and the board with what's chopped on it (to a dish)
+			if (P.knife >= 0 && g_onBoard >= 0 && (NearScreen(KnifeRestAt() + Vec3{ 0, 0, 0.3 }, mx, my, 2.2, 26.0f) ||
+														NearScreen(Vec3{ g_knifeX, L::kBoardY, BoardTop() + 2.0 }, mx, my, 1.4, 26.0f))) {
+				g_hold = Hold::Knife;
+				g_lastCut = 1e9;
+				double x = 0, y = 0;
+				g_knifeX = OnPlane(mx, my, BoardTop() + 1.0, x, y) ? Clamp(x, L::kBoardX - L::kBoardW * 0.5 + 0.3, L::kBoardX + L::kBoardW * 0.5 - 0.3) : L::kBoardX + 2.6;
+				Audio::Take("clink_", 0.3f);
+				return;
+			}
+			if (P.board >= 0 && g_onBoard >= 0 && NearScreen(BoardAt() + Vec3{ 0, 0, 0.5 }, mx, my, L::kBoardW * 0.5 + 0.3, 36.0f)) {
+				if (g_ings[g_onBoard].chops == 0) {
+					Toast(fmt::format("Chop the {} first: pick up the knife", g_ings[g_onBoard].name));
+					return;
+				}
+				g_hold = Hold::Board;
+				g_carry = BoardAt();
+				return;
+			}
+			// the paste mortar: its pestle (mashing), or the mortar with a paste in it (to a dish)
+			if (P.paster >= 0) {
+				const Vec3 top = g_mashTip + Vec3{ 0.2, 0.3, 1.0 }.Normalized() * (L::kPestleLen * 0.8);
+				if (NearScreen(top, mx, my, 1.3, 24.0f) || (g_inPaster >= 0 && NearScreen(PasterAt() + Vec3{ 0, 0, PasteFloor() }, mx, my, L::kMortarIn * L::kPasteK * 0.6, 26.0f))) {
+					g_hold = Hold::Mash;
+					return;
+				}
+				if (g_inPaster >= 0 && NearScreen(PasterAt() + Vec3{ 0, 0, 2.0 }, mx, my, L::kMortarR * L::kPasteK + 0.5, 36.0f)) {
+					const auto& r = g_flask->At(g_inPaster);
+					if (r.ground < r.ChopLimit() + 0.03) {
+						Toast("Mash it first: take the pestle and work it round the bowl");
+						return;
+					}
+					g_hold = Hold::Paster;
+					g_carry = PasterAt();
+					return;
+				}
+			}
 			// the cork: picked up, carried to the vial's mouth to stopper it
 			if (NearScreen(CorkAt(), mx, my, 1.0, 22.0f)) {
 				if (!CanStopperNow()) {
@@ -1360,6 +1629,10 @@ namespace Brew
 						Toast("Tip the mortar out into a dish first");
 						return;
 					}
+					if (g_onBoard >= 0 && g_ings[i].Chops()) {
+						Toast("Tip the board out into the stone mortar first");
+						return;
+					}
 					g_hold = Hold::Ingredient;
 					g_held = i;
 					g_ings[i].at = Ing::At::Held;
@@ -1392,6 +1665,22 @@ namespace Brew
 						Toast("Tip the juicing bowl out into a dish first");
 					} else if (DishUnder(mx, my) >= 0 || OverMortar(mx, my)) {
 						Toast(fmt::format("Crush the {} in the juicing bowl, with its own pestle", in.name));
+					}
+				} else if (g_held >= 0 && g_ings[g_held].Chops()) {
+					// onto the cutting board, to be chopped
+					auto& in = g_ings[g_held];
+					in.at = Ing::At::Rack;
+					if (P.board >= 0 && g_onBoard < 0 && NearScreen(BoardAt() + Vec3{ 0, 0, 0.5 }, mx, my, L::kBoardW * 0.5 + 0.6, 40.0f)) {
+						in.at = Ing::At::Board;
+						g_onBoard = g_held;
+						in.cuts.clear();
+						in.chops = 0;
+						MakeBits(in);
+						Audio::Take("clink_", 0.4f);
+					} else if (g_onBoard >= 0) {
+						Toast("Tip the board out into the stone mortar first");
+					} else if (DishUnder(mx, my) >= 0 || OverMortar(mx, my)) {
+						Toast(fmt::format("Chop the {} on the board, with the knife", in.name));
 					}
 				} else if (g_held >= 0 && !g_ings[g_held].Grinds()) {
 					// a liquid or a powder: straight into a dish
@@ -1487,6 +1776,36 @@ namespace Brew
 			case Hold::Taper:
 				g_taperLit = false;  // (pinched out, laid back down)
 				break;
+			case Hold::Board:
+				// over the paste mortar: what's chopped tipped in, to be mashed
+				if (g_overPaster && g_onBoard >= 0 && g_inPaster < 0) {
+					auto& in = g_ings[g_onBoard];
+					in.at = Ing::At::Paster;
+					g_inPaster = g_onBoard;
+					Audio::Take("squish_", 0.4f);
+					Audio::Take("clink_", 0.3f);
+					g_onBoard = -1;
+				} else if (g_overPaster) {
+					Toast("Scrape the mortar out into a dish first");
+				} else if (g_overDish >= 0) {
+					Toast("Mash it to a paste in the stone mortar at the back first");
+				}
+				break;
+			case Hold::Paster:
+				// over an empty dish: the paste scraped in
+				if (g_overDish >= 0 && g_inPaster >= 0 && IngInDish(g_overDish) < 0) {
+					auto& in = g_ings[g_inPaster];
+					in.at = Ing::At::Dish;
+					in.dish = g_overDish;
+					in.left = kDishFull;
+					const float col[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
+					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 2.5 }, 8, col, 0.5, -1.0, 0.09f, 0.9);
+					Audio::Take("plop_", 0.6f);
+					g_inPaster = -1;
+				} else if (g_overDish >= 0) {
+					Toast("That dish already has something in it");
+				}
+				break;
 			case Hold::Juicer:
 				// over an empty dish: the juice tipped in (as much as was crushed out)
 				if (g_overDish >= 0 && g_inJuicer >= 0 && IngInDish(g_overDish) < 0) {
@@ -1524,6 +1843,7 @@ namespace Brew
 			g_hold = Hold::None;
 			g_held = -1;
 			g_overDish = -1;
+			g_overPaster = false;
 		}
 
 		void Carry(float mx, float my, double dt)
@@ -1566,10 +1886,67 @@ namespace Brew
 				}
 				break;
 			case Hold::Juicer:
+			case Hold::Board:
+			case Hold::Paster:
 				if (OnPlane(mx, my, 3.0, x, y)) {
 					g_carry = { x, y, 3.0 };
 				}
 				g_overDish = DishUnder(mx, my);
+				g_overPaster = g_hold == Hold::Board && NearScreen(PasterAt() + Vec3{ 0, 0, 2.0 }, mx, my, L::kMortarR * L::kPasteK + 0.8, 40.0f);
+				if (g_overPaster) {
+					g_overDish = -1;
+				}
+				break;
+			case Hold::Mash:
+				// round the paste mortar's bowl: the pieces mashed down to a paste
+				if (OnPlane(mx, my, PasteFloor(), x, y)) {
+					const Vec3   c = PasterAt() + Vec3{ 0, 0, PasteFloor() };
+					Vec3         d{ x - c.x, y - c.y, 0.0 };
+					const double r = std::hypot(d.x, d.y), lim = L::kMortarIn * L::kPasteK - 0.9;
+					if (r > lim) {
+						d = d * (lim / r);
+					}
+					const Vec3   next = c + d;
+					const double moved = std::hypot(next.x - g_mashTip.x, next.y - g_mashTip.y);
+					g_mashTip = next;
+					if (g_inPaster >= 0 && moved > 0.0) {
+						auto& r2 = g_flask->At(g_inPaster);
+						r2.Grind((std::min)(moved, 40.0 * dt), 1.0);
+						g_travel += moved;
+						if (g_travel > 2.6) {
+							g_travel = 0.0;
+							Audio::Take("squish_", 0.4f, 0.1f);
+							const auto& pw = g_ings[g_inPaster].dust;
+							const float col[4] = { pw[0], pw[1], pw[2], 1.0f };
+							Spray(g_mashTip + Vec3{ 0, 0, 0.3 }, 2, col, 0.5, 0.8, 0.06f, PasteFloor());
+						}
+					}
+				}
+				break;
+			case Hold::Knife:
+				// drawn back and forth across the board: each time it comes down somewhere new over what's on it, a chop
+				if (OnPlane(mx, my, BoardTop() + 1.0, x, y)) {
+					g_knifeX = Clamp(x, L::kBoardX - L::kBoardW * 0.5 + 0.3, L::kBoardX + L::kBoardW * 0.5 - 0.3);
+					const double rel = g_knifeX - L::kBoardX;
+					if (g_onBoard >= 0 && std::abs(rel) < kChopLen * 0.5 - 0.15 && std::abs(g_knifeX - g_lastCut) > 0.45 && g_clock - g_chopAt > 0.12) {
+						auto& in = g_ings[g_onBoard];
+						auto& r = g_flask->At(g_onBoard);
+						r.Chop();
+						++in.chops;
+						bool near = false;
+						for (double c : in.cuts) {
+							near |= std::abs(c - rel) < 0.3;
+						}
+						if (!near && static_cast<int>(in.cuts.size()) < kMaxBits - 1) {
+							in.cuts.push_back(rel);
+						}
+						g_lastCut = g_knifeX;
+						g_chopAt = g_clock;
+						Audio::Take("chop_", 0.6f, 0.08f);
+						const float col[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
+						Spray(Vec3{ g_knifeX, L::kBoardY, BoardTop() + 0.3 }, 3, col, 0.8, 1.2, 0.06f, BoardTop());
+					}
+				}
 				break;
 			case Hold::Muddle:
 				if (OnPlane(mx, my, 0.5, x, y)) {
@@ -1769,7 +2146,7 @@ namespace Brew
 				}
 			}
 			// the mortar tips over a dish it's held over
-			g_tipT += Clamp((((g_hold == Hold::Mortar || g_hold == Hold::Juicer) && g_overDish >= 0) ? 1.0 : 0.0) - g_tipT, -dt * 4.0, dt * 4.0);
+			g_tipT += Clamp((((g_hold == Hold::Mortar || g_hold == Hold::Juicer || g_hold == Hold::Board || g_hold == Hold::Paster) && (g_overDish >= 0 || g_overPaster)) ? 1.0 : 0.0) - g_tipT, -dt * 4.0, dt * 4.0);
 
 			// drops off the spout
 			int intoVial = 0;
@@ -2057,6 +2434,107 @@ namespace Brew
 					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)) * (in.paste ? 0.8 : 1.0), rg.Paste() || in.paste, T);
 				}
 			}
+			// ---- the cutting board: at home, or carried and tipping what's chopped into a dish; the knife; the pieces
+			if (P.board >= 0) {
+				Vec3 base = BoardAt();
+				Quat T{};
+				if (g_hold == Hold::Board) {
+					base = g_carry;
+					if (g_overPaster) {
+						const Vec3   to = PasterAt() - base;
+						const double ang = std::atan2(to.y, to.x);
+						T = RotZ(ang) * RotY(Smooth(g_tipT) * 1.3) * RotZ(-ang);
+						base = base + Vec3{ 0, 0, 2.0 * g_tipT };
+					}
+				}
+				if (Game(Kit::Role::Board)) {
+					Pose p;
+					if (FitBox(P.board, Kit::Get(Kit::Role::Board), BoardAt(), { L::kBoardW, L::kBoardD, 0.0 }, 0.0, false, p)) {
+						p.pos = base + T.Rotate(p.pos - BoardAt());
+						p.q = T * p.q;
+						Apply(P.board, p);
+					}
+				} else {
+					Scene::Place(P.board, base, T, 1.0f);
+				}
+				const double top = BoardTop();
+				// the knife: laid behind the board, or chopping (upright across it, coming down with each stroke)
+				if (P.knife >= 0) {
+					if (g_hold == Hold::Knife) {
+						const double since = g_clock - g_chopAt;
+						const double dip = since < 0.06 ? since / 0.06 : since < 0.2 ? 1.0 - (since - 0.06) / 0.14 : 0.0;
+						const double h = g_onBoard >= 0 ? LieHeight(g_ings[g_onBoard].whole >= 0 ? g_ings[g_onBoard].whole : g_ings[g_onBoard].standIn, kChopLen) : 1.0;
+						Lie          kl;
+						const double half = LieOf(P.knife, kl) ? kl.d[1] * L::kKnifeLen / kl.d[0] * 0.5 : 0.45;
+						const double z = top + half + (1.0 - dip) * (h + 0.5);
+						LayAlong(P.knife, Vec3{ g_knifeX, L::kBoardY + 0.4, z }, { 0, 1, 0 }, L::kKnifeLen, kPi * 0.5);
+					} else {
+						LayAlong(P.knife, KnifeRestAt() + Vec3{ 0, 0, LieHeight(P.knife, L::kKnifeLen) * 0.5 }, { 1, 0, 0 }, L::kKnifeLen, 0.0);
+					}
+				}
+				// what's on it, in its pieces (spread a little apart), minced smaller past its last pieces
+				if (g_onBoard >= 0) {
+					auto&        in = g_ings[g_onBoard];
+					const double mince = Clamp((in.chops - (kMaxBits - 1)) / 8.0, 0.0, 1.0);
+					const double len = kChopLen * (1.0 - 0.35 * mince);
+					if (!in.bits.empty()) {
+						const Scene::Id ref = in.bits.front();
+						const double    lh = LieHeight(ref, len);
+						DrawBits(in, len, kMaxBits, [&](int k, int n, double a, double b) {
+							const double gap = 0.16 + 0.1 * mince;
+							return base + T.Rotate(Vec3{ (a + b) * 0.5 + (k - (n - 1) * 0.5) * gap, 0.0, top + lh * 0.5 }); },
+							[&](int) { return T; });
+					} else if (in.standIn >= 0) {
+						Scene::Place(in.standIn, base + T.Rotate(Vec3{ 0, 0, top }), T, static_cast<float>(1.0 - 0.4 * mince));
+						Scene::Hide(in.standIn, false);
+					}
+					Scene::Hide(in.whole, true);
+				}
+			}
+			// ---- the paste mortar: at home, or carried and scraped into a dish; its pestle; the pieces mashed into a paste
+			if (P.paster >= 0) {
+				Vec3 base = PasterAt();
+				Quat T{};
+				if (g_hold == Hold::Paster) {
+					base = g_carry;
+					if (g_overDish >= 0) {
+						const Vec3   to = DishAt(g_overDish) - base;
+						const double ang = std::atan2(to.y, to.x);
+						T = RotZ(ang) * RotY(Smooth(g_tipT) * 1.7) * RotZ(-ang);
+						base = base + Vec3{ 0, 0, 2.0 * g_tipT };
+					}
+				}
+				Scene::Place(P.paster, base, T * RotZ(0.6), static_cast<float>(L::kPasteK));
+				const double plen = L::kPestleLen * 0.8;
+				if (g_hold == Hold::Paster) {
+					LayAlong(P.masher, PasterAt() + Vec3{ 3.0, -3.5, 0.5 }, { 1.0, -0.3, 0.0 }, plen);
+				} else {
+					const Vec3 off = g_mashTip - (PasterAt() + Vec3{ 0, 0, PasteFloor() });
+					const Vec3 dir = Vec3{ 0.2 + off.x * 0.06, 0.3 + off.y * 0.06, 1.0 }.Normalized();
+					LayAlong(P.masher, g_mashTip + dir * (plen * 0.5), dir, plen);
+				}
+				if (g_inPaster >= 0) {
+					auto&        in = g_ings[g_inPaster];
+					const auto&  r = g_flask->At(g_inPaster);
+					const double k = Clamp((r.ground - r.ChopLimit()) / (std::max)(0.05, r.Target() - r.ChopLimit()), 0.0, 1.3);
+					const Vec3   floor = base + T.Rotate(Vec3{ 0, 0, PasteFloor() });
+					// the pieces: smaller and fewer as they're mashed
+					if (!in.bits.empty()) {
+						const double len = (std::min)(kChopLen, L::kMortarIn * L::kPasteK * 1.3);
+						const double lh = LieHeight(in.bits.front(), len);
+						const int    show = static_cast<int>(std::ceil(kMaxBits * (1.0 - Clamp(k, 0.0, 1.0)) - 0.01));
+						DrawBits(in, len, show, [&](int j, int, double, double) {
+							const double a = Hash(j + g_inPaster * 13, 31) * 6.283, rr = L::kMortarIn * L::kPasteK * 0.35 * std::sqrt(Hash(j + g_inPaster * 13, 32));
+							return floor + T.Rotate(Vec3{ std::cos(a) * rr, std::sin(a) * rr, lh * 0.5 * (1.0 - 0.5 * k) + 0.06 * (j % 3) }); },
+							[&](int j) { return T * RotZ(Hash(j + g_inPaster * 13, 33) * 6.283); }, 1.0 - 0.6 * Clamp(k, 0.0, 1.0));
+					}
+					// the paste, growing as it's mashed
+					Heap(in, floor, L::kMortarIn * L::kPasteK * 0.7 * std::sqrt(Clamp(k, 0.0, 1.0)), true, T);
+					if (g_hold == Hold::Paster && g_tipT > 0.6) {
+						Scene::Hide(in.powder, true);
+					}
+				}
+			}
 			// ---- the juicing bowl: at home, or carried and tipping its juice into a dish; its pestle; the berries in it
 			if (P.juicer >= 0) {
 				Vec3 base = JuicerAt();
@@ -2187,8 +2665,16 @@ namespace Brew
 					if (in.at != Ing::At::Mortar) {
 						Scene::Hide(in.cloves, true);
 					}
-					if (in.at == Ing::At::Dish && !in.ready && !in.Juice()) {
+					if ((in.at == Ing::At::Dish || in.at == Ing::At::Board || in.at == Ing::At::Paster) && !in.ready && !in.Juice()) {
 						Scene::Hide(in.whole, true);
+					}
+					if (in.at != Ing::At::Board && in.at != Ing::At::Paster) {
+						for (auto id : in.bits) {
+							Scene::Hide(id, true);
+						}
+						for (auto id : in.cores) {
+							Scene::Hide(id, true);
+						}
 					}
 				}
 			}
@@ -2312,7 +2798,7 @@ namespace Brew
 						// tipped with the dish, kept to the bowl's floor (a bowl narrows to it: a wider heap would show through
 						// its side when it's tipped), smaller while it's tipped
 						const double tipK = held ? 1.0 - 0.4 * Smooth(g_pourT) : 1.0;
-						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.24 }), L::kDishR * 0.42 * std::sqrt(full) * tipK, g_flask->At(i).Paste() || in.paste, T);
+						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.24 }), L::kDishR * 0.42 * std::sqrt(full) * tipK, g_flask->At(i).Paste() || in.paste || in.Chops(), T);
 					}
 				}
 			}
@@ -2656,7 +3142,14 @@ namespace Brew
 					Scene::Hide(in.white, true);
 					Scene::Hide(in.shellA, true);
 					Scene::Hide(in.shellB, true);
+					for (auto id : in.bits) {
+						Scene::Hide(id, true);
+					}
+					for (auto id : in.cores) {
+						Scene::Hide(id, true);
+					}
 				}
+				Scene::Hide(P.knife, true);
 				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
 					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
 					sp.push_back(Sprite(ResultAt() + Vec3{ 0, 0, 3.5 }, 6.0f, c, Render3D::Sprite::Kind::Glow));
@@ -2779,7 +3272,8 @@ namespace Brew
 				const auto& in = g_ings[i];
 				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) :
 				                  in.paste ? fmt::format("Crush the {} to a paste", in.name) :
-				                  in.Juice() ? fmt::format("Crush the {} in the juicing bowl, the juice into a dish", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
+				                  in.Juice() ? fmt::format("Crush the {} in the juicing bowl, the juice into a dish", in.name) :
+				                  in.Chops() ? fmt::format("Chop the {} on the board, then mash it to a paste", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
 				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
 				                                fmt::format("The {} into a dish (a powder already)", in.name);
 				out.push_back({ text, in.at == Ing::At::Dish });
@@ -2822,6 +3316,34 @@ namespace Brew
 			}
 			if (g_hold == Hold::Cork) {
 				return "Over the vial's mouth: let go to stopper it";
+			}
+			if (g_hold == Hold::Knife) {
+				return "Draw the knife back and forth across it: it chops each time it comes down somewhere new";
+			}
+			if (g_hold == Hold::Board) {
+				return "Over the stone mortar at the back: let go to tip it in";
+			}
+			if (g_hold == Hold::Mash) {
+				return "Work the pestle round the bowl: the pieces mash down to a paste";
+			}
+			if (g_hold == Hold::Paster) {
+				return "Over an empty dish: let go to scrape the paste in";
+			}
+			if (g_inPaster >= 0) {
+				const auto& in = g_ings[g_inPaster];
+				const auto& r = f.At(g_inPaster);
+				if (r.ground < r.Target() - 0.06) {
+					return fmt::format("Take the stone mortar's pestle and mash the {} to a smooth paste", in.name);
+				}
+				return r.Paste() ? "Mashed too long. Drag the mortar to a dish to scrape it in" : "A smooth paste. Drag the stone mortar by its rim to a dish to scrape it in";
+			}
+			if (g_onBoard >= 0) {
+				const auto& in = g_ings[g_onBoard];
+				const auto& r = f.At(g_onBoard);
+				if (r.ground < r.ChopLimit() - 0.04) {
+					return fmt::format("Pick up the knife and chop the {} into pieces", in.name);
+				}
+				return "Chopped. Drag the board to the stone mortar at the back and tip it in, to mash to a paste";
 			}
 			if (g_hold == Hold::Muddle) {
 				return "Press round the bowl: the more you crush them, the more juice";
@@ -2876,7 +3398,10 @@ namespace Brew
 					if (in.at == Ing::At::Rack && in.Juice() && g_inJuicer < 0) {
 						return fmt::format("Drag the {} into the juicing bowl", in.name);
 					}
-					if (in.at == Ing::At::Rack && !in.Grinds() && !in.Juice()) {
+					if (in.at == Ing::At::Rack && in.Chops() && g_onBoard < 0) {
+						return fmt::format("Drag the {} onto the cutting board", in.name);
+					}
+					if (in.at == Ing::At::Rack && !in.Grinds() && !in.Juice() && !in.Chops()) {
 						return fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
 					}
 				}
@@ -2892,6 +3417,7 @@ namespace Brew
 				for (const auto& in : g_ings) {
 					if (in.at == Ing::At::Rack) {
 						return in.Grinds() ? fmt::format("Drag the {} into the mortar", in.name) :
+						       in.Chops()  ? fmt::format("Drag the {} onto the cutting board", in.name) :
 						                     fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
 					}
 				}
@@ -3179,6 +3705,7 @@ namespace Brew
 		{
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
+				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board, pick up the knife and draw it back and forth across it (each stroke that comes down somewhere new is a chop). Tip the board into the stone mortar at the back, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
 				"Berries and grapes are juiced: drag them into the juicing bowl, crush them with its own pestle, and tip the juice into a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
@@ -3364,7 +3891,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 1; k <= 16; ++k) {

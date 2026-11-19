@@ -20,6 +20,7 @@ effects it has. Every ingredient and effect in your game is used as it is, the g
 | Grind | Drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. Drag the mortar over a dish to tip it out. | The powder in the mortar |
 | (or juice) | Berries and grapes are juiced: drag them into the juicing bowl (front left, with a pestle of its own), crush them with it (the more you crush, the more juice), then drag the bowl by its rim over a dish to tip the juice in. | The berries crushed flat in their juice |
 | (or not) | Eggs, oils, blood, venom, ichor, ectoplasm, fat, honey, jelly and sap need no grinding: drag them straight onto a dish, cracked or poured. Dusts, salts and bone meal are powders already: straight onto a dish too. Only what's ground is judged on its grind. | |
+| Chop | Mushrooms and fungus, hearts, flesh, ears, eyes, toes, tails and hides are chopped, not ground: drag one onto the cutting board, pick up the knife and draw it back and forth across it. Each stroke that comes down somewhere new cuts it (the cut faces show what's inside: a mushroom's pale flesh, a heart's dark muscle). Tip the board into the stone mortar at the back and mash the pieces to a smooth paste with its pestle, then scrape the paste into a dish. | The pieces, then the paste |
 | Heat | Drag lumps of charcoal from their dish into the brazier's pan under the flask and light them: cast a fire spell you know at them (Flames, Firebolt ..., for its magicka), or hold the taper's end in the candle's flame and then over the coals. Wind the pan up its notched post toward the flask for more heat, down for less; pump the bellows for a quick flare. The coals take a few seconds to catch and slowly burn down, so add more as it goes. Bring the water to a simmer and keep it there. | The bubbles and the steam, the coals' glow |
 | Measure and add | Carry each dish over the flask's neck to pour a dose (about two thirds of the dish), hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling into the water |
 | Steep | Keep it at a simmer while it steeps. | The colour deepening |
@@ -55,7 +56,7 @@ stay what they are across saves.
 ## The lab's things
 
 The lab uses the game's own meshes wherever your load order has them: the table, wooden bowls for the dishes and the
-slop dish under the spout, a candle (or an oil lamp) to light the taper at, the game's charcoal for the coals; nothing else is set about. The mortar and pestle
+slop dish under the spout, a candle (or an oil lamp) to light the taper at, a cutting board and a knife, the game's charcoal for the coals; nothing else is set about. The mortar and pestle
 are Hearthbrew's own (granite and turned wood: the game's are one mesh, its pestle part of the bowl), as is the cork.
 The vial is the brewed potion's own bottle, by the mesh your load order gives it (so a potion replacer's bottle is the
 one you fill, and the one you get): empty glass above the level, the potion itself below it. A part of it named for

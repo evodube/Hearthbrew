@@ -19,6 +19,8 @@ namespace Kit
 		Flask,
 		Slop,
 		Vial,
+		Knife,  // the knife and the cutting board, for what's chopped (mushrooms, hearts, flesh)
+		Board,
 		Count
 	};
 

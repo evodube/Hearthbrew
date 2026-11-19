@@ -342,8 +342,21 @@ namespace Potions
 			set(0.82f, 0.56f, 0.12f);
 			return Prep::Liquid;
 		}
-		if (word({ "dust", "salts", "salt", "powder", "meal", "sand", "pollen", "ashes" }) || n.find("bone meal") != std::string::npos) {
+		if (word({ "dust", "salts", "salt", "powder", "powdered", "meal", "sand", "pollen", "ashes", "sugar" }) || n.find("bone meal") != std::string::npos) {
 			return Prep::Powder;
+		}
+		// chopped with a knife: mushrooms and fungus, and the soft parts of creatures (hearts, flesh, ears, tails ...)
+		if (word({ "mushroom", "mushrooms", "amanita", "stool", "lichen", "tapinella", "pholiota", "fungus", "fungal", "shroom", "puffball",
+				"blisterwort", "rot" }) ||
+			n.find("parasol") != std::string::npos || n.find("white cap") != std::string::npos || n.find("bleeding crown") != std::string::npos ||
+			n.find("spawn ash") != std::string::npos) {
+			return Prep::Chop;
+		}
+		if (word({ "heart", "flesh", "meat", "tail", "toe", "eye", "hide", "liver", "tongue" }) && !word({ "dragon" })) {
+			return Prep::Chop;
+		}
+		if (word({ "ear" }) && !word({ "elves", "elf" })) {
+			return Prep::Chop;
 		}
 		return Prep::Grind;
 	}

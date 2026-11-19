@@ -9,7 +9,7 @@ OpenGameArt, CC0), done.wav and the menu sounds (ui_*) come from Hearthcooking.
   plop_N      powder landing in the water                          drip_N    a drop off the spout
   clink_N     glass or stone set down                              knob_N    the brazier's pawl clicking up its post
   bellows_N   a pump of the bellows                                coal_N    a lump of charcoal dropped in the pan
-  ignite      the coals catching
+  ignite      the coals catching                                   chop_N    the knife through something onto the board
   cork        the vial stoppered                                   fizzle    a Failed brew
   squish_N    berries squeezed
   loop_flame / loop_simmer   seamless loops the DLL fades in and out
@@ -212,6 +212,16 @@ def brazier():
         tick = biquad(noise(0.012), "bandpass", 1500 + 2500 * rng.random(), 2.0) * env(int(0.012 * SR), 0.0005, 0.003)
         mixat(out, tick * (0.2 + 0.4 * rng.random()), 0.1 + rng.random() * 1.2)
     write("ignite", norm(out, 0.5))
+
+
+def chops():
+    for i in range(4):
+        # the knife through something soft and onto the board: a short wet cut and a wooden knock
+        sec = 0.22
+        n = int(sec * SR)
+        knock = biquad(noise(sec), "bandpass", 420 + 60 * i, 2.0) * env(n, 0.001, 0.025)
+        cut = biquad(noise(sec), "bandpass", 2600 + 300 * i, 1.0) * env(n, 0.002, 0.012) * 0.5
+        write(f"chop_{i}", norm(knock + cut, 0.5))
 
 
 def loops():

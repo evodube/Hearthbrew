@@ -20,7 +20,8 @@ namespace Potions
 		Grind,
 		Liquid,  // an egg cracked, an oil or blood poured
 		Powder,  // a dust, salts, bone meal: tipped in as it is
-		Juice    // berries, grapes: squeezed in a dish, the juice poured
+		Juice,   // berries, grapes: squeezed in a dish, the juice poured
+		Chop     // mushrooms, hearts, flesh: chopped with a knife on the board
 	};
 
 	struct Ingredient

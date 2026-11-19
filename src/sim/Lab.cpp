@@ -104,6 +104,9 @@ namespace hb
 		ground = m::Min(1.0, ground + m::Abs(a_travel) * p * 0.012 / (0.6 + hardness));
 	}
 
+	// chopping takes it only so far: the rest is mashing it to a paste in the mortar
+	void Reagent::Chop() { ground = m::Min(ChopLimit(), ground + 0.06 / (0.7 + 0.5 * hardness)); }
+
 	double Reagent::GrindScore() const
 	{
 		if (!grind) {
@@ -122,6 +125,9 @@ namespace hb
 		const double d = ground - Target();
 		if (ground < 0.05) {
 			return "Went in whole";
+		}
+		if (chop && ground < ChopLimit() + 0.02) {
+			return "Chopped, never mashed";
 		}
 		if (paste) {
 			return d < -0.18 ? "Still in lumps" : d < -0.06 ? "A little lumpy" : d <= 0.06 ? "Crushed to a smooth paste" : "Mashed too long";

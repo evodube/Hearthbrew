@@ -600,6 +600,32 @@ def lab():
     wax.lathe([(0.0, 0.28), (0.48, 0.28), (0.5, ch - 0.45), (0.42, ch - 0.3), (0.12, ch - 0.25), (0.0, ch - 0.3)], 24, urep=1.0)
     wick.cylinder((0, 0, ch - 0.4), (0, 0, ch), 0.06, 6)
     nif("Burner", [("Saucer", candle, "iron", IRON_S), ("Candle", wax, "wax", (0.3, 30)), ("Wick", wick, "soot", MATTE_S)])
+    # the cutting board (its bottom's middle at the origin, kBoardW along x) and the knife (lying along x, its handle at
+    # -x, the blade's edge down at z = 0, its spine up)
+    board = Mesh()
+    bw, bd, bh = L["kBoardW"], L["kBoardD"], L["kBoardH"]
+    board.box(-bw / 2, bw / 2, -bd / 2, bd / 2, 0.0, bh, uscale=6.0)
+    board.box(bw / 2, bw / 2 + 1.0, -0.45, 0.45, 0.0, bh, uscale=6.0)  # its handle
+    nif("Board", [("Board", board, "pestlewood", WOOD_S)])
+    knife, haft = Mesh(), Mesh()
+    kl = L["kKnifeLen"]
+    hl = kl * 0.38
+    haft.box(-hl, 0.0, -0.13, 0.13, 0.15, 0.62, uscale=2.0)
+    # the blade: a flat slab tapering to its point, its edge along the bottom
+    n = 12
+    pts = [(kl - hl) * i / n for i in range(n + 1)]
+    for a, b in zip(pts, pts[1:]):
+        ha, hb = 0.85 * (1 - (a / (kl - hl)) ** 2.2), 0.85 * (1 - (b / (kl - hl)) ** 2.2)
+        for y in (-0.03, 0.03):
+            knife.quad([(a, y, 0.0), (b, y, 0.0), (b, y, max(hb, 0.02)), (a, y, max(ha, 0.02))], [(a / kl, 1), (b / kl, 1), (b / kl, 0), (a / kl, 0)])
+        knife.quad([(a, -0.03, ha), (b, -0.03, hb), (b, 0.03, hb), (a, 0.03, ha)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    nif("Knife", [("Blade", knife, "iron", (1.6, 90)), ("Handle", haft, "pestlewood", WOOD_S)])
+
+    # a cut piece's solid: a plain unit box drawn round it; the shader finds the piece inside it exactly (Hearthcooking's)
+    hull = Mesh()
+    hull.box(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5, uscale=1.0)
+    nif("Hull", [("Hull", hull, "powder", (0.4, 30))])
+
     # the taper: a long thin spill of waxed straw, lying along x, its end to light at x = 5
     taper = Mesh()
     taper.cylinder((0, 0, 0), (5.0, 0, 0), 0.1, 8, urep=4.0)

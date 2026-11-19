@@ -55,6 +55,12 @@ namespace hb
 		// the juicing bowl (berries crushed with a pestle of its own), at the front on the left
 		constexpr double kJuicerX = -19.0, kJuicerY = -13.0, kJuicerR = 3.2;
 
+		// the cutting board (what's chopped: mushrooms, hearts, flesh) and its knife laid behind it, front left of middle
+		constexpr double kBoardX = -11.6, kBoardY = -12.6, kBoardW = 6.6, kBoardD = 4.2, kBoardH = 0.4;
+		constexpr double kKnifeX = -12.0, kKnifeY = -8.6, kKnifeLen = 6.4;
+		// the second mortar (ours, smaller), where what's chopped is mashed to a paste: back left
+		constexpr double kPasteX = -19.5, kPasteY = 7.0, kPasteK = 0.8;
+
 		// the dishes the powders wait in, along the front
 		constexpr double kDishY = -12.0, kDishX0 = -5.0, kDishStep = 5.6, kDishR = 2.4;
 
@@ -125,6 +131,7 @@ namespace hb
 		double hardness = 0.5;
 		bool   grind = true;      // ground in the mortar (false: a liquid, or a powder already: straight into a dish)
 		bool   paste = false;     // crushed to a paste, not a powder (garlic): its fineness is how smooth
+		bool   chop = false;      // chopped with a knife on the board, not ground (a mushroom, a heart): its fineness is how small
 		double ground = 0.0;      // 0 whole .. 1 dust
 		double dosed = 0.0;       // how much has gone into the flask (kDose is right)
 		int    order = -1;        // when it went in (0 first), -1 not yet
@@ -136,6 +143,8 @@ namespace hb
 		bool   Paste() const { return ground > Target() + 0.12; }
 		// A turn of the pestle round the bowl: this far (units) at this pressure (0..1)
 		void   Grind(double a_travel, double a_pressure);
+		void   Chop();  // a stroke of the knife through it (harder things take more)
+		double ChopLimit() const { return Target() * 0.55; }  // as fine as chopping gets it (then it's mashed to a paste)
 		double GrindScore() const;
 		double DoseScore() const;
 		const char* GrindVerdict() const;

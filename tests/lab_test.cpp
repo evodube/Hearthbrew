@@ -144,6 +144,23 @@ static void TestBrazier()
 	CHECK(z.Coals() <= Brazier::kMaxCoals, "the pan holds %d at most: %d", Brazier::kMaxCoals, z.Coals());
 }
 
+// Chopped: the knife takes it only so far; mashed in the mortar after, it can be just right
+static void TestChop()
+{
+	Reagent r;
+	r.hardness = 0.4;
+	r.chop = true;
+	r.paste = true;
+	for (int k = 0; k < 40; ++k) {
+		r.Chop();
+	}
+	CHECK(std::abs(r.ground - r.ChopLimit()) < 1e-9 && r.GrindScore() < 0.6, "chopping alone stops short: %.2f (score %.2f)", r.ground, r.GrindScore());
+	while (r.ground < r.Target()) {
+		r.Grind(1.0, 1.0);
+	}
+	CHECK(r.GrindScore() > 0.95, "mashed to a paste it's right: %.2f", r.GrindScore());
+}
+
 // The careful alchemist: grinds each to its fineness, simmers, hardest first, waits, steeps, cuts the heart clean
 static Result Careful(const double* h, int n, bool a_print, double a_max = kMaxBonus)
 {
@@ -347,6 +364,7 @@ int main()
 	TestGrind();
 	TestBurner();
 	TestBrazier();
+	TestChop();
 	TestCareful();
 	TestCareless();
 	TestMiddling();

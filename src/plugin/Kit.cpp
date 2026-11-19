@@ -9,8 +9,8 @@ namespace Kit
 	namespace
 	{
 		constexpr const char* kIni = "Data\\SKSE\\Plugins\\Hearthbrew.ini";
-		constexpr const char* kNames[] = { "Table", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial" };
-		constexpr const char* kOurs[] = { "Worktop", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial" };
+		constexpr const char* kNames[] = { "Table", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial", "Knife", "Board" };
+		constexpr const char* kOurs[] = { "Worktop", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial", "Knife", "Board" };
 
 		std::array<Mesh, static_cast<int>(Role::Count)> g_mesh;
 		std::vector<std::string>                       g_decor;
@@ -44,6 +44,12 @@ namespace Kit
 			}
 			return false;
 		}
+		bool Official(const Form& f)
+		{
+			const auto p = Lower(f.plugin);
+			return p == "skyrim.esm" || p == "update.esm" || p == "dawnguard.esm" || p == "hearthfires.esm" || p == "dragonborn.esm";
+		}
+
 		const char* TypeName(char a_t)
 		{
 			switch (a_t) {
@@ -155,6 +161,17 @@ namespace Kit
 			case Role::Vial:
 				// ours: the game has no empty potion bottle (its potions come corked and full). The INI can name one.
 				return 0;
+			case Role::Knife:
+				// a cook's knife (as Hearthcooking finds it): called a knife, a loose item or the game's own static
+				if (Any(x, { "dagger", "sheath", "rack", "dwe", "silver", "gold", "ebony", "glass", "elven", "daedric", "draw", "cleaver", "ruins" }) || In(n, "draw")) {
+					return 0;
+				}
+				if (!(In(n, "knife") || In(x, "knife")) || (f.type != 'M' && !Official(f))) {
+					return 0;
+				}
+				return Any(x, { "kitchen", "butcher", "carving" }) ? 10 : In(n, "knife") ? 9 : 7;
+			case Role::Board:
+				return In(x, "cuttingboard") ? 10 : In(x, "breadboard") ? 8 : In(n, "cutting board") ? 9 : 0;
 			default:
 				return 0;
 			}
