@@ -90,8 +90,8 @@ namespace hb
 		constexpr double kCandleStickH = 7.5;  // the game's silver candlestick, this high
 		constexpr double kTaperX = -9.3, kTaperY = -5.2;
 		// the flask on the burner: its top (where it's poured into, and stoppered), the water in it
-		constexpr double kFlaskX = kAppX + 7.8 * kAppScale, kFlaskY = kAppY + 111.85 * kAppScale, kFlaskZ = kAppZ + 100.7 * kAppScale;  // its bottom
-		constexpr double kBulbR = 6.4 * kAppScale, kBulbZ = kAppZ + 107.3 * kAppScale;
+		constexpr double kFlaskX = kAppX + 7.8 * kAppScale, kFlaskY = kAppY + 111.85 * kAppScale, kFlaskZ = kAppZ + 102.3 * kAppScale;  // its bottom
+		constexpr double kBulbR = 6.75 * kAppScale, kBulbRz = 5.0 * kAppScale, kBulbZ = kAppZ + 107.3 * kAppScale;  // (round and a little squat, as the game's: it sits in the stand's ring)
 		constexpr double kNeckR = 2.2 * kAppScale, kNeckTop = kAppZ + 115.0 * kAppScale;  // (its wide mouth)
 		constexpr double kLiquidZ = kAppZ + 107.0 * kAppScale;  // the water's surface
 

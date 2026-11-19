@@ -3168,7 +3168,7 @@ namespace Brew
 			if (P.appWater >= 0) {
 				const double z = LiquidZ();
 				const double dz = z - L::kBulbZ;
-				const double r = std::sqrt((std::max)(0.2, L::kBulbR * L::kBulbR - dz * dz)) - 0.15;
+				const double r = L::kBulbR * std::sqrt((std::max)(0.02, 1.0 - (dz / L::kBulbRz) * (dz / L::kBulbRz))) - 0.15;
 				const double tmp = g_flask->Temp();
 				// the water takes the colours of what's gone into it (each ingredient's own: its powder's, its juice's),
 				// deepening as it steeps; distilling, it turns to the potion's own colour (a poison's green, a resist's

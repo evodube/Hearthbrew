@@ -1079,15 +1079,31 @@ def glassware():
         a1 = 90.0 if top is None else math.degrees(math.acos(min(1.0, top / r)))
         return circle_profile(cz, r, a0, a1, n)
 
+    def squat(rx, rz_lo, rz_hi, top=None, n=48):
+        """A round flask a little squat, as the game's (its bottom flatter, to sit in its stand's ring): (r, h)
+        from the bottom round to the top, or to the mouth's radius."""
+        out = []
+        for i in range(n + 1):
+            a = -math.pi / 2 + math.pi * i / n
+            r, h = rx * math.cos(a), (rz_lo if a < 0 else rz_hi) * math.sin(a)
+            if top is not None and a > 0 and r < top:
+                out.append((top, rz_hi * math.sqrt(max(0.0, 1 - (top / rx) ** 2))))
+                break
+            out.append((max(0.0, r), h))
+        return out
+
     teal, green = Mesh(), Mesh()
-    # the flask on the burner: a ball, an open mouth on top (poured into, stoppered), its neck down to the bulb
-    c1, r1 = (7.8, 111.85, 107.3), 6.6
-    prof = ball(0.0, r1, top=2.2)  # (a wide mouth: room to pour the ingredients in, and for its stopper)
+    # the flask on the burner: round and a little squat, as the game's (its bottom in the stand's ring), an open mouth
+    # on a short neck on top (poured into, stoppered), its arm down to the bulb
+    c1, rx1, rlo1, rhi1 = (7.8, 111.85, 107.3), 6.9, 5.0, 5.3
+    prof = squat(rx1, rlo1, rhi1, top=2.2)  # (a wide mouth: room to pour the ingredients in, and for its stopper)
     prof += [(2.2, 114.6 - c1[2]), (2.55, 114.85 - c1[2]), (2.6, 115.0 - c1[2]), (2.25, 115.05 - c1[2])]
     teal.lathe(prof, 64, center=c1)
     tip = (20.5, 106.7, 98.6)
     d = norm(sub(tip, c1))
-    tube(teal, add(c1, mul(d, r1 * 0.8)), tip, 1.5, 0.6)
+    hz = math.hypot(d[0], d[1])
+    t_out = 1.0 / math.sqrt((hz / rx1) ** 2 + (d[2] / rlo1) ** 2)  # (where the arm leaves it)
+    tube(teal, add(c1, mul(d, t_out * 0.85)), tip, 1.5, 0.6)
     # the bulb on its stand: a ball, its neck down into the flask under it
     c2, r2 = (24.96, 104.88, 96.28), 7.3
     prof = [(1.05, 79.1 - 96.28)] + ball(0.0, r2, bottom=1.05, n=48)
@@ -1108,7 +1124,7 @@ def glassware():
     # the water in the flask on the burner (only there: the bulb and the flask under it start dry), a ball just inside
     # its glass, cut off at the water's level by the DLL
     fw = Mesh()
-    fw.lathe(ball(0.0, r1 - 0.25, n=40), 48, center=c1)
+    fw.lathe(squat(rx1 - 0.25, rlo1 - 0.25, rhi1 - 0.25, n=40), 48, center=c1)
     nif("FlaskWater", [("Water", fw, "water", (2.0, 120))])
     nif("GlassGreen", [("Glass", green, "glass", GLASS_S)])
 
