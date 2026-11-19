@@ -139,9 +139,9 @@ namespace Kit
 				}
 				return n == "wooden bowl" ? 10 : In(x, "woodenbowl") ? 9 : In(x, "woodbowl") ? 8 : (f.type == 'M' && In(x, "bowl")) ? 3 : 0;
 			case Role::Burner:
-				// ours: an iron candlestick with two candles in their melted wax, as the game's alchemy lab has (the
-				// game's loose candles are plain). The INI can still name one of the game's candles or lamps.
-				return 0;
+				// the game's silver candlestick (a candle in a dish of its melted wax), tall first; else ours (an iron
+				// candlestick with two candles). The INI can still name another of the game's candles or lamps.
+				return In(x, "silvercandlestick01") ? 10 : In(x, "silvercandlestick03") ? 9 : In(x, "silvercandlestick") ? 5 : 0;
 				if (Any(x, { "street", "post", "hanging", "chandelier", "lantern", "dwe", "fx", "off" })) {
 					return 0;
 				}
@@ -275,14 +275,14 @@ namespace Kit
 	{
 		// picks kept by an older Hearthbrew that it now makes differently (the flask is ours, the slop a bowl): let go
 		// once, so they're found again
-		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 6) {
+		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 7) {
 			for (const char* k : { "Flask", "Slop", "Vial", "Mortar", "Pestle", "Burner" }) {
 				const std::string_view key = k;
 				if (v < 2 || (v < 3 && key == "Vial") || (v < 4 && (key == "Mortar" || key == "Pestle")) || key == "Burner") {
 					::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
 				}
 			}
-			::WritePrivateProfileStringA("Meshes", "Version", "6", kIni);
+			::WritePrivateProfileStringA("Meshes", "Version", "7", kIni);
 		}
 		const auto forms = Gather();
 		g_all.clear();

@@ -1161,6 +1161,22 @@ namespace Scene
 		return true;
 	}
 
+	bool NodeAt(Id a_id, const char* a_name, hb::Vec3& a_out)
+	{
+		if (!Valid(a_id) || !g_props[a_id].node) {
+			return false;
+		}
+		auto& p = g_props[a_id];
+		auto* o = p.node->GetObjectByName(RE::BSFixedString(a_name));
+		if (!o) {
+			return false;
+		}
+		float rot[9], pos[3], sc;
+		Relative(p.node->world, o->world, rot, pos, sc);
+		a_out = { pos[0], pos[1], pos[2] };
+		return true;
+	}
+
 	std::vector<ShapeBox> ShapeBoxes(Id a_id)
 	{
 		if (!Valid(a_id) || !g_props[a_id].measured) {

@@ -358,6 +358,12 @@ namespace Brew
 		Vec3   CoalsAt() { return { L::kCoalsX, L::kCoalsY, 0.0 }; }
 		Vec3   CandleAt() { return { L::kCandleX, L::kCandleY, 0.0 }; }
 		Vec3   CandleFlameAt();
+		Vec3   CandleBox()
+		{
+			std::string m = Kit::Get(Kit::Role::Burner).path;
+			std::transform(m.begin(), m.end(), m.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return { 0.0, 0.0, m.find("silvercandlestick") != std::string::npos ? L::kCandleStickH : L::kCandleH };
+		}
 		std::vector<Vec3> CandleFlames();  // every wick's flame (ours has two candles)
 		Vec3   BellowsAt() { return { L::kBellowsX, L::kBellowsY, 0.0 }; }
 		double BellowsYaw() { return std::atan2(L::kBurnerY - L::kBellowsY, L::kBurnerX - L::kBellowsX); }
@@ -753,9 +759,14 @@ namespace Brew
 			Pose p;
 			Vec3 mn, mx;
 			if (Game(Kit::Role::Burner) && Scene::Bounds(P.burner, mn, mx) &&
-				FitBox(P.burner, Kit::Get(Kit::Role::Burner), CandleAt(), { 2.6, 2.6, L::kCandleH }, 0.0, false, p)) {
+				FitBox(P.burner, Kit::Get(Kit::Role::Burner), CandleAt(), CandleBox(), 0.0, false, p)) {
 				Vec3 tp{ (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mx.z };
-				Scene::TopPoint(P.burner, tp);  // (the wick: the very top of the tallest candle, not the middle of the dish)
+				// the wick: where the game hangs the candle's flame (its AddOnNode), else the very top of the tallest
+				// candle (not the middle of the dish)
+				if (Scene::NodeAt(P.burner, "AddOnNode49", tp)) {
+					return p.q.Rotate(tp) * p.s + p.pos;
+				}
+				Scene::TopPoint(P.burner, tp);
 				const Vec3 top = p.q.Rotate(tp) * p.s + p.pos;
 				return top + Vec3{ 0, 0, 0.2 };
 			}
@@ -1072,7 +1083,7 @@ namespace Brew
 			P.readyDish.assign(P.dishes.size(), false);
 			// the fire: the brazier's pan on its post, the charcoal in a dish, the bellows, a candle and its taper
 			P.burner = KitAdd(Kit::Role::Burner);  // (the candle: the game's candle or oil lamp, else ours)
-			Settle(P.burner, Kit::Role::Burner, CandleAt(), { 2.6, 2.6, L::kCandleH }, 0.0, false, CandleAt());
+			Settle(P.burner, Kit::Role::Burner, CandleAt(), CandleBox(), 0.0, false, CandleAt());
 			P.pan = Ours("Brazier");
 			Scene::Place(Ours("BurnerPot"), {}, {}, 1.0f);  // (the clay pot and its cage the grate rides in: made where it stands)
 			P.post = Ours("BrazierPost");

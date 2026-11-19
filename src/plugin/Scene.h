@@ -66,7 +66,8 @@ namespace Scene
 		hb::Vec3    lo, hi;  // in its own space
 	};
 	std::vector<ShapeBox> ShapeBoxes(Id a_id);
-	bool TopPoint(Id a_id, hb::Vec3& a_out);  // its highest point (in its own space: a candle's wick), once the card's said  // each drawn part's box, once it's measured (else none)
+	bool TopPoint(Id a_id, hb::Vec3& a_out);
+	bool NodeAt(Id a_id, const char* a_name, hb::Vec3& a_out);  // a node's place in its own space (a candle's AddOnNode: its flame)  // its highest point (in its own space: a candle's wick), once the card's said  // each drawn part's box, once it's measured (else none)
 	// Draws only one part of a mesh split by its pieces: 1 the bowl, 2 the pestle (the game's mortar and pestle as one
 	// shape). Hidden until it's split; its bounds are the part's.
 	void  SetPart(Id a_id, int a_part);
