@@ -88,7 +88,9 @@ No plugin file (ESP) needed. Not for Skyrim VR.
 
 - Interface fonts: Barlow Condensed, IM Fell English, Fondamento (SIL Open Font License, see `assets/fonts`).
 - Settings page: SKSE Menu Framework header (MIT).
-- Sounds: pot boiling by TinyWorlds (OpenGameArt, CC0); the rest synthesized by `tools/make_sounds.py`.
+- Sounds: "Egg crack" by OpenWindow_2023_Group_14 (Liora Caplan), freesound.org/s/708312, CC BY 4.0, trimmed and
+  converted (as in Hearthcooking); pot boiling by TinyWorlds (OpenGameArt, CC0); the rest synthesized by
+  `tools/make_sounds.py`.
 - The renderer, overlay and input plumbing come from Hearthcooking and Skyrim Yacht.
 
 GPL-3.0 (LICENSE.txt).

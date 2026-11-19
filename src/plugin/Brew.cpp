@@ -116,6 +116,11 @@ namespace Brew
 			std::vector<std::string> meshes;   // the meshes to try, best first (Kit::IngredientMeshes)
 			int                 tried = 0;     // the one being tried
 			bool                kept = false;  // it showed (and was kept in the INI)
+			// an egg: cracked on its dish's rim into two halves of shell (its own mesh, each cut at the middle), the
+			// yolk and white dropping in
+			bool                egg = false;
+			double              crackT = -1.0;  // time since it was cracked (-1: not yet)
+			Scene::Id           shellA = -1, shellB = -1, yolk = -1, white = -1;
 			Potions::Prep       prep = Potions::Prep::Grind;
 			float               colour[3]{ 0.8f, 0.6f, 0.25f };
 			bool                powderKnown = false;
@@ -560,6 +565,12 @@ namespace Brew
 					in.pool = Ours("Liquid");
 					Scene::Hide(in.pool, true);
 				}
+				if (in.egg) {
+					in.yolk = Ours("Yolk");
+					in.white = Ours("White");
+					Scene::Hide(in.yolk, true);
+					Scene::Hide(in.white, true);
+				}
 			}
 		}
 
@@ -653,6 +664,11 @@ namespace Brew
 				i.model = in.model;
 				i.form = in.form;
 				i.prep = in.prep;
+				{
+					std::string n = in.name;
+					std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					i.egg = in.prep == Potions::Prep::Liquid && n.find("egg") != std::string::npos;
+				}
 				std::memcpy(i.colour, in.colour, sizeof(i.colour));
 				i.powderKnown = in.powderKnown;
 				std::memcpy(i.dust, in.powder, sizeof(i.dust));
@@ -903,10 +919,25 @@ namespace Brew
 						in.left = kDishFull;
 						const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
 						const float dust[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
-						Spray(DishAt(d) + Vec3{ 0, 0, 2.5 }, in.Liquid() ? 10 : 24, in.Liquid() ? col : dust, 0.8, -1.0, in.Liquid() ? 0.12f : 0.08f, 0.9);
-						Audio::Take(in.Liquid() ? "plop_" : "pour_", 0.7f);
-						if (in.Liquid()) {
-							Audio::Take("clink_", 0.35f);  // (the shell, the stopper)
+						if (in.egg) {
+							// cracked on the rim: its own mesh, twice, each half cut at the middle
+							in.crackT = 0.0;
+							const auto& m = in.tried < static_cast<int>(in.meshes.size()) ? in.meshes[in.tried] : in.model;
+							if (!m.empty()) {
+								in.shellA = Scene::Add(m);
+								in.shellB = Scene::Add(m);
+								if (m == in.model) {
+									Swaps(in.shellA, in.form);
+									Swaps(in.shellB, in.form);
+								}
+							}
+							Audio::Take("egg_", 0.7f, 0.05f);
+						} else {
+							Spray(DishAt(d) + Vec3{ 0, 0, 2.5 }, in.Liquid() ? 10 : 24, in.Liquid() ? col : dust, 0.8, -1.0, in.Liquid() ? 0.12f : 0.08f, 0.9);
+							Audio::Take(in.Liquid() ? "plop_" : "pour_", 0.7f);
+							if (in.Liquid()) {
+								Audio::Take("clink_", 0.35f);  // (the stopper)
+							}
 						}
 					} else if (d >= 0) {
 						Toast("That dish already has something in it");
@@ -1097,6 +1128,12 @@ namespace Brew
 					}
 				}
 			}
+			// an egg's crack, playing out
+			for (auto& in : g_ings) {
+				if (in.crackT >= 0.0 && in.crackT < 100.0) {
+					in.crackT += dt;
+				}
+			}
 			// the mortar tips over a dish it's held over
 			g_tipT += Clamp(((g_hold == Hold::Mortar && g_overDish >= 0) ? 1.0 : 0.0) - g_tipT, -dt * 4.0, dt * 4.0);
 
@@ -1150,6 +1187,87 @@ namespace Brew
 			s.seed = a_seed;
 			s.stretch = a_stretch;
 			return s;
+		}
+
+		// An egg cracked into its dish: knocked on the rim, pulled apart in two halves of shell (its own mesh, each cut at
+		// its middle), the yolk and white dropping in; the shells set down behind the dish. The yolk and white lie on the
+		// dish's floor, tip with it and pour out (smaller as they go).
+		void DrawEgg(Ing& in, int a_dish, const Vec3& a_base, const Quat& a_tilt, double a_dh, double a_full, bool a_held)
+		{
+			const double t = in.crackT;
+			const Vec3   dish = DishAt(a_dish);
+			Lie          lie;
+			const bool   shells = t >= 0.0 && in.shellA >= 0 && in.shellB >= 0 && LieOf(in.shellA, lie);
+			for (int k = 0; k < 2; ++k) {
+				const auto id = k ? in.shellB : in.shellA;
+				if (id < 0) {
+					continue;
+				}
+				Scene::Hide(id, !shells);
+				if (!shells) {
+					continue;
+				}
+				const double s = k ? 1.0 : -1.0;  // which end: -x (k 0) or +x (k 1)
+				const double ks = 2.3 / (std::max)(0.01, lie.d[0]);
+				Quat         q;
+				Vec3         at;
+				if (t < 1.4) {
+					const double tap = t < 0.3 ? -std::sin(t / 0.3 * kPi) * 0.7 : 0.0;  // knocked on the rim
+					const double open = Clamp((t - 0.3) / 0.45, 0.0, 1.0);
+					q = RotY(-s * open * 1.35) * lie.q;  // the cracked ends tip down and apart
+					at = dish + Vec3{ s * open * 0.85, 0.0, a_dh + 3.2 + tap };
+				} else {
+					// set down behind the dish, hollow up
+					q = RotZ(0.6 + k * 1.9) * RotY(s * kPi * 0.5) * lie.q;
+					at = dish + Vec3{ -0.9 + k * 1.8, 3.6, ks * lie.d[0] * 0.5 * 0.95 };
+				}
+				Scene::Place(id, at - q.Rotate(lie.c) * ks, q, static_cast<float>(ks));
+				// cut at its middle: only its own end shows
+				auto&      lk = Scene::LookOf(id);
+				const Vec3 n = q.Rotate(lie.q.Conjugate().Rotate({ 1, 0, 0 })) * (k ? -1.0 : 1.0);
+				std::memset(lk.clips, 0, sizeof(lk.clips));
+				lk.clips[0][0] = static_cast<float>(n.x), lk.clips[0][1] = static_cast<float>(n.y), lk.clips[0][2] = static_cast<float>(n.z);
+				lk.clips[0][3] = static_cast<float>(n.Dot(at));
+				lk.flesh[3] = 0.0f;
+				lk.shadow = t >= 1.4;
+			}
+			// the yolk and white: dropping from the shell, then lying on the dish's floor (and tipping and pouring with it)
+			const bool in_ = t >= 0.45 && a_full > 0.02;
+			const double fall = Clamp((t - 0.45) / 0.35, 0.0, 1.0);
+			const double k = std::sqrt(Clamp(a_full, 0.0, 1.0));  // (shrinking as it pours)
+			Vec3 slide{};
+			if (a_held) {
+				const Vec3   to = MouthAt() - a_base;
+				const double ang = std::atan2(to.y, to.x);
+				slide = Vec3{ std::cos(ang), std::sin(ang), 0.0 } * (L::kDishR * 0.3 * Smooth(g_pourT));
+			}
+			const Vec3 floor = a_base + a_tilt.Rotate(slide + Vec3{ 0, 0, a_dh * 0.22 });
+			const Vec3 from = dish + Vec3{ 0, 0, a_dh + 2.8 };
+			const Vec3 at = t < 0.8 ? from + (floor - from) * (fall * fall) : floor;
+			if (in.white >= 0) {
+				Scene::Hide(in.white, !in_);
+				if (in_) {
+					const double spread = L::kDishR * (0.3 + 0.32 * Clamp((t - 0.75) / 0.4, 0.0, 1.0)) * k;  // runs out once it lands
+					Scene::Place(in.white, at + a_tilt.Rotate({ 0, 0, -0.04 }), a_tilt * RotZ(0.7), static_cast<float>(spread));
+					Scene::Stretch(in.white, 1.0f, 0.88f, 0.5f);
+					auto& wl = Scene::LookOf(in.white);
+					wl.lift[0] = 0.97f, wl.lift[1] = 0.95f, wl.lift[2] = 0.86f, wl.lift[3] = 0.85f;
+					wl.alpha = 0.6f;
+					wl.shadow = false;
+					wl.occludes = false;
+				}
+			}
+			if (in.yolk >= 0) {
+				Scene::Hide(in.yolk, !in_);
+				if (in_) {
+					Scene::Place(in.yolk, at + a_tilt.Rotate({ 0.15, 0.1, 0.18 * k }), a_tilt, static_cast<float>(0.62 * k));
+					Scene::Stretch(in.yolk, 1.0f, 1.0f, 0.62f);
+					auto& yl = Scene::LookOf(in.yolk);
+					yl.lift[0] = 1.0f, yl.lift[1] = 0.62f, yl.lift[2] = 0.08f, yl.lift[3] = 0.92f;
+					yl.shadow = false;
+					yl.occludes = false;
+				}
+			}
 		}
 
 		// A dish's height as it stands on the bench (the game's bowl, fitted; or ours)
@@ -1334,7 +1452,11 @@ namespace Brew
 					auto&        in = g_ings[i];
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
 					const double dh = DishHeight(id);
-					if (in.Liquid()) {
+					if (in.egg) {
+						Scene::Hide(in.powder, true);
+						Scene::Hide(in.pool, true);
+						DrawEgg(in, d, base, T, dh, full, held);
+					} else if (in.Liquid()) {
 						// a pool inside the bowl, level whichever way the dish tips (and gone once it's poured): a bowl
 						// narrows to its floor, so the lower it sits the smaller it is
 						Scene::Hide(in.powder, true);
@@ -1474,6 +1596,10 @@ namespace Brew
 					Scene::Hide(in.whole, true);
 					Scene::Hide(in.pool, true);
 					Scene::Hide(in.standIn, true);
+					Scene::Hide(in.yolk, true);
+					Scene::Hide(in.white, true);
+					Scene::Hide(in.shellA, true);
+					Scene::Hide(in.shellB, true);
 				}
 				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
 					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
@@ -2057,7 +2183,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {

@@ -630,6 +630,14 @@ def lab():
     loose.cylinder((0, 0, -0.45), (0, 0, 0.45), 0.44, 14)
     nif("CorkLoose", [("Cork", loose, "cork", MATTE_S)])
 
+    # an egg cracked into a dish: the yolk (a unit ball, squashed by the DLL) and the white (a thin lens, unit radius)
+    yolk = Mesh()
+    yolk.ellipsoid((0, 0, 0), 1.0, 1.0, 1.0, 28, 16)
+    nif("Yolk", [("Yolk", yolk, "water", (2.0, 120))])
+    white = Mesh()
+    white.lathe([(0.0, -0.1), (0.9, -0.1), (1.0, 0.0), (0.9, 0.1), (0.5, 0.14), (0.0, 0.15)], 40)
+    nif("White", [("White", white, "water", (2.0, 120))])
+
 
 if __name__ == "__main__":
     if "--meshes-only" not in sys.argv:

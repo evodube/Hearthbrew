@@ -11,10 +11,10 @@ namespace Config
 {
 	// the sounds that can be turned up or down one by one: their names (a file's name without its take number) and
 	// what the settings page calls them
-	inline constexpr const char* kSoundNames[] = { "grind", "pour", "clink", "drip", "knob", "cork", "plop", "loop_flame", "loop_simmer",
+	inline constexpr const char* kSoundNames[] = { "grind", "pour", "clink", "drip", "knob", "cork", "plop", "egg", "loop_flame", "loop_simmer",
 		"loop_boil", "done", "fizzle" };
 	inline constexpr const char* kSoundLabels[] = { "Pestle in the mortar", "Pouring powder", "Glass and stone set down", "Drops off the spout",
-		"The burner's knob", "The cork", "Powder into the water", "The burner's flame", "Simmering", "Boiling", "Done chime", "Failed brew" };
+		"The burner's knob", "The cork", "Powder into the water", "An egg cracking", "The burner's flame", "Simmering", "Boiling", "Done chime", "Failed brew" };
 
 	struct Values
 	{
