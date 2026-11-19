@@ -142,33 +142,57 @@ namespace Potions
 			}
 		};
 
+		// The finished potion's colour, by what it is: poisons sickly greens, resists their element's colour, restores
+		// red / blue / green for health / magicka / stamina, fortifies gold
 		void Colour(RE::AlchemyItem* a_p, float (&a_out)[3])
 		{
 			auto set = [&](float r, float g, float b) {
 				a_out[0] = r, a_out[1] = g, a_out[2] = b;
 			};
-			set(0.78f, 0.52f, 0.16f);  // amber
 			auto*             e = a_p ? a_p->GetCostliestEffectItem() : nullptr;
 			const std::string n = Lower(e && e->baseEffect && e->baseEffect->GetName() ? e->baseEffect->GetName() : "");
 			if (a_p && a_p->IsPoison()) {
-				set(0.36f, 0.52f, 0.14f);
+				// poisons: sickly greens, darker the deadlier
+				if (Has(n, { "paraly" })) {
+					set(0.58f, 0.6f, 0.14f);
+				} else if (Has(n, { "slow", "fear", "frenzy" })) {
+					set(0.36f, 0.42f, 0.2f);
+				} else if (Has(n, { "magicka" })) {
+					set(0.26f, 0.42f, 0.36f);
+				} else {
+					set(0.3f, 0.48f, 0.1f);
+				}
+				return;
 			}
-			if (Has(n, { "health", "heal" })) {
+			if (Has(n, { "resist" })) {
+				// a resist: its element
+				if (Has(n, { "fire" })) {
+					set(0.9f, 0.38f, 0.12f);
+				} else if (Has(n, { "frost", "cold" })) {
+					set(0.58f, 0.78f, 0.94f);
+				} else if (Has(n, { "shock" })) {
+					set(0.56f, 0.44f, 0.9f);
+				} else {
+					set(0.22f, 0.64f, 0.64f);  // poison, disease, magic: teal
+				}
+				return;
+			}
+			if (Has(n, { "fortify" })) {
+				set(0.86f, 0.64f, 0.18f);  // gold
+			} else if (Has(n, { "health", "heal" })) {
 				set(0.74f, 0.1f, 0.08f);
 			} else if (Has(n, { "magicka" })) {
 				set(0.14f, 0.3f, 0.82f);
 			} else if (Has(n, { "stamina" })) {
 				set(0.24f, 0.66f, 0.2f);
-			} else if (Has(n, { "fire", "flame" })) {
-				set(0.92f, 0.42f, 0.08f);
-			} else if (Has(n, { "frost", "cold" })) {
-				set(0.62f, 0.82f, 0.94f);
-			} else if (Has(n, { "shock", "lightning" })) {
-				set(0.5f, 0.42f, 0.9f);
 			} else if (Has(n, { "invisib" })) {
 				set(0.82f, 0.86f, 0.88f);
-			} else if (Has(n, { "paraly" })) {
-				set(0.62f, 0.6f, 0.2f);
+			} else if (Has(n, { "waterbreath" })) {
+				set(0.2f, 0.6f, 0.72f);
+			} else if (Has(n, { "night eye", "detect" })) {
+				set(0.48f, 0.34f, 0.72f);
+			} else {
+				set(0.78f, 0.52f, 0.16f);  // amber
 			}
 		}
 

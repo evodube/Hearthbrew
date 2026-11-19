@@ -1855,16 +1855,31 @@ namespace Brew
 				const double tmp = g_flask->Temp();
 				Scene::Place(P.liquid, { L::kFlaskX, L::kFlaskY, z + (tmp > 0.8 ? std::sin(t * 23.0) * 0.04 : 0.0) }, RotZ(t * 0.3), 1.0f);
 				Scene::Stretch(P.liquid, static_cast<float>(r), static_cast<float>(r), 1.0f);
-				double mix = 0.0;
-				for (int i = 0; i < g_flask->Count(); ++i) {
-					mix += g_flask->At(i).dissolved;
+				// the water takes the colours of what's gone into it (each ingredient's own: its powder's, its juice's),
+				// deepening as it steeps; distilling, it turns to the potion's own colour (a poison's green, a resist's
+				// element, a restore's red, blue or green)
+				double mixc[3]{}, wsum = 0.0, amount = 0.0;
+				for (int i = 0; i < g_flask->Count() && i < static_cast<int>(g_ings.size()); ++i) {
+					const auto&  r = g_flask->At(i);
+					const double w = r.dissolved * (std::min)(r.dosed, 1.5);
+					const float* c3 = g_ings[i].Liquid() ? g_ings[i].colour : g_ings[i].dust;
+					for (int c = 0; c < 3; ++c) {
+						mixc[c] += c3[c] * w;
+					}
+					wsum += w;
+					amount += w;
 				}
-				mix = g_flask->Count() ? mix / g_flask->Count() : 0.0;
-				const double k = Clamp(mix * (0.35 + 0.65 * g_flask->Steeped()), 0.0, 1.0);
-				auto&        lk = Scene::LookOf(P.liquid);
-				const float  water[3] = { 0.42f, 0.52f, 0.56f };  // (clear water: dark, mostly the glass's)
+				const float water[3] = { 0.42f, 0.52f, 0.56f };  // (clear water: dark, mostly the glass's)
+				float       steep[3];
 				for (int c = 0; c < 3; ++c) {
-					lk.lift[c] = static_cast<float>(water[c] + (g_brew.colour[c] - water[c]) * k);
+					steep[c] = static_cast<float>(wsum > 0.0 ? mixc[c] / wsum : water[c]);
+				}
+				const double k = Clamp(amount / (std::max)(1, g_flask->Count()) * (0.45 + 0.55 * g_flask->Steeped()), 0.0, 1.0);
+				const double turn = g_flask->Distilling() || g_flask->Run() > 0.0 ? Smooth(Clamp(g_flask->Run() / 0.5, 0.0, 1.0) * 0.85 + 0.15) : 0.0;
+				auto&        lk = Scene::LookOf(P.liquid);
+				for (int c = 0; c < 3; ++c) {
+					const double brew = water[c] + (steep[c] - water[c]) * k;  // the ingredients in the water
+					lk.lift[c] = static_cast<float>(brew + (g_brew.colour[c] - brew) * turn);
 				}
 				lk.lift[3] = 0.9f;
 				lk.alpha = static_cast<float>(0.28 + 0.55 * k);
