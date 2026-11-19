@@ -60,7 +60,7 @@ namespace hb
 		constexpr double kBoardX = -10.0, kBoardY = -12.6, kBoardW = 11.0, kBoardD = 6.4, kBoardH = 0.45;
 		constexpr double kKnifeX = -10.5, kKnifeY = -8.0, kKnifeLen = 6.4;
 		// the second mortar (the same as the first), where what's chopped is mashed to a paste: beside the board, left
-		constexpr double kPasteX = -14.0, kPasteY = 6.2, kPasteK = 1.0;
+		constexpr double kPasteX = -16.0, kPasteY = 10.0, kPasteK = 1.0;  // (well behind the other)
 
 		// the dishes the powders wait in, along the front
 		constexpr double kDishY = -12.8, kDishX0 = -1.0, kDishStep = 5.6, kDishR = 2.4;

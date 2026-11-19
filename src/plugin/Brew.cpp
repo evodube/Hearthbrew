@@ -1619,7 +1619,7 @@ namespace Brew
 					return;
 				}
 				g_hold = Hold::Board;
-				g_carry = BoardHandleAt() + Vec3{ 0, 0, 2.5 };
+				g_carry = BoardHandleAt() + Vec3{ 0, 0, kBoardCarryZ - L::kBoardH };
 				return;
 			}
 			// the paste mortar: its pestle (mashing), or the mortar with a paste in it (to a dish)
@@ -1733,6 +1733,8 @@ namespace Brew
 		}
 
 		// what's chopped, slid off the board's right end into the paste mortar
+		static constexpr double kBoardCarryZ = 9.0;  // the board's held this high: above the mortars, its right end over one
+
 		void SpillBoard()
 		{
 			if (g_onBoard < 0 || g_inPaster >= 0) {
@@ -1750,10 +1752,11 @@ namespace Brew
 		// the held board: its middle and its tilt (held by its left end, tipped down to the right over the mortar)
 		void BoardHeld(Vec3& a_mid, Quat& a_tilt)
 		{
-			a_tilt = RotY(Smooth(g_tipT) * 1.05);
-			a_mid = g_carry + a_tilt.Rotate(Vec3{ L::kBoardW * 0.5 - 0.8, 0, 0 }) + Vec3{ 0, 0, 1.5 * g_tipT };
+			a_tilt = RotY(Smooth(g_tipT) * 0.5);
+			a_mid = g_carry + a_tilt.Rotate(Vec3{ L::kBoardW * 0.5 - 0.8, 0, 0 });
 		}
-		Vec3 BoardSpillEnd() { return g_carry + Vec3{ L::kBoardW - 0.8, 0, 0 }; }
+		// (its right end, tipped: over the mortar)
+		Vec3 BoardSpillEnd() { return g_carry + Vec3{ (L::kBoardW - 0.8) * 0.92, 0, 0 }; }
 
 		void Drop(float mx, float my)
 		{
@@ -2004,8 +2007,12 @@ namespace Brew
 			case Hold::Juicer:
 			case Hold::Board:
 			case Hold::Paster:
-				if (OnPlane(mx, my, 3.0, x, y)) {
-					g_carry = { x, y, 3.0 };
+				{
+					// (the board held up high, over the mortar's rim)
+					const double cz = g_hold == Hold::Board ? kBoardCarryZ : 3.0;
+					if (OnPlane(mx, my, cz, x, y)) {
+						g_carry = { x, y, cz };
+					}
 				}
 				g_overDish = DishUnder(mx, my);
 				// (the board's right end over the paste mortar: it tips to the right and its pieces slide off into it)
