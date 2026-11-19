@@ -344,7 +344,8 @@ namespace Brew
 		Vec3   JuicerAt() { return { L::kJuicerX, L::kJuicerY, 0.0 }; }
 		Vec3   BoardAt() { return { L::kBoardX, L::kBoardY, 0.0 }; }
 		Vec3   KnifeRestAt() { return { L::kKnifeX, L::kKnifeY, 0.0 }; }
-		Vec3   BoardHandleAt() { return { L::kBoardX + L::kBoardW * 0.5 + 0.2, L::kBoardY, L::kBoardH }; }
+		// the board's left end: where it's picked up (Hearthcooking's), the knife over the rest of it
+		Vec3   BoardHandleAt() { return { L::kBoardX - L::kBoardW * 0.5 + 0.8, L::kBoardY, L::kBoardH }; }
 		Vec3   PasterAt() { return { L::kPasteX, L::kPasteY, 0.0 }; }
 		double PasteFloor() { return (L::kMortarFloor + 0.25) * L::kPasteK; }
 		Vec3   DishAt(int a_k) { return { L::kDishX0 + a_k * L::kDishStep, L::kDishY, 0.0 }; }
@@ -1606,7 +1607,7 @@ namespace Brew
 					return;
 				}
 				g_hold = Hold::Board;
-				g_carry = BoardAt();
+				g_carry = BoardHandleAt() + Vec3{ 0, 0, 2.5 };
 				return;
 			}
 			// the paste mortar: its pestle (mashing), or the mortar with a paste in it (to a dish)
@@ -1718,6 +1719,29 @@ namespace Brew
 				return;
 			}
 		}
+
+		// what's chopped, slid off the board's right end into the paste mortar
+		void SpillBoard()
+		{
+			if (g_onBoard < 0 || g_inPaster >= 0) {
+				return;
+			}
+			auto& in = g_ings[g_onBoard];
+			in.at = Ing::At::Paster;
+			g_inPaster = g_onBoard;
+			g_fallT = 0.0;
+			Audio::Take("squish_", 0.4f);
+			Audio::Take("clink_", 0.3f);
+			g_onBoard = -1;
+		}
+
+		// the held board: its middle and its tilt (held by its left end, tipped down to the right over the mortar)
+		void BoardHeld(Vec3& a_mid, Quat& a_tilt)
+		{
+			a_tilt = RotY(Smooth(g_tipT) * 1.05);
+			a_mid = g_carry + a_tilt.Rotate(Vec3{ L::kBoardW * 0.5 - 0.8, 0, 0 }) + Vec3{ 0, 0, 1.5 * g_tipT };
+		}
+		Vec3 BoardSpillEnd() { return g_carry + Vec3{ L::kBoardW - 0.8, 0, 0 }; }
 
 		void Drop(float mx, float my)
 		{
@@ -1831,8 +1855,9 @@ namespace Brew
 				}
 				break;
 			case Hold::Coal:
-				// over the pan: in it goes
-				if (std::hypot(g_carry.x - L::kBurnerX, g_carry.y - L::kBurnerY) < L::kPanR + 1.2) {
+				// over the burner's cage: in it goes
+				if (NearScreen(CoalTopAt() + Vec3{ 0, 0, 1.2 }, mx, my, L::kPanR + 1.6, 46.0f) ||
+					std::hypot(g_carry.x - L::kBurnerX, g_carry.y - L::kBurnerY) < L::kPanR + 1.6) {
 					if (g_brazier.AddCoal()) {
 						Audio::Take("coal_", 0.7f);
 						if (g_brazier.Lit()) {
@@ -1850,14 +1875,8 @@ namespace Brew
 			case Hold::Board:
 				// over the paste mortar: what's chopped tipped in, to be mashed
 				if (g_overPaster && g_onBoard >= 0 && g_inPaster < 0) {
-					auto& in = g_ings[g_onBoard];
-					in.at = Ing::At::Paster;
-					g_inPaster = g_onBoard;
-					g_fallT = 0.0;
-					Audio::Take("squish_", 0.4f);
-					Audio::Take("clink_", 0.3f);
-					g_onBoard = -1;
-				} else if (g_overPaster) {
+					SpillBoard();
+				} else if (g_overPaster && g_onBoard >= 0) {
 					Toast("Scrape the mortar out into a dish first");
 				} else if (g_overDish >= 0) {
 					Toast("Mash it to a paste in the stone mortar first");
@@ -1948,8 +1967,8 @@ namespace Brew
 				}
 				break;
 			case Hold::Coal:
-				if (OnPlane(mx, my, PanZ() + L::kCoalZ + 2.5, x, y)) {
-					g_carry = { x, y, PanZ() + L::kCoalZ + 2.5 };
+				if (OnPlane(mx, my, CoalTopAt().z + 1.5, x, y)) {
+					g_carry = { x, y, CoalTopAt().z + 1.5 };
 				}
 				break;
 			case Hold::Taper:
@@ -1977,7 +1996,9 @@ namespace Brew
 					g_carry = { x, y, 3.0 };
 				}
 				g_overDish = DishUnder(mx, my);
-				g_overPaster = g_hold == Hold::Board && NearScreen(PasterAt() + Vec3{ 0, 0, 2.0 }, mx, my, L::kMortarR * L::kPasteK + 0.8, 40.0f);
+				// (the board's right end over the paste mortar: it tips to the right and its pieces slide off into it)
+				g_overPaster = g_hold == Hold::Board &&
+				               std::hypot(BoardSpillEnd().x - L::kPasteX, BoardSpillEnd().y - L::kPasteY) < L::kMortarR * L::kPasteK + 1.6;
 				if (g_overPaster) {
 					g_overDish = -1;
 				}
@@ -2117,10 +2138,10 @@ namespace Brew
 			if (g_hold == Hold::None && P.knife >= 0 && g_onBoard >= 0) {
 				double x = 0, y = 0;
 				if (OnPlane(mx, my, BoardTop() + 1.0, x, y) && std::abs(y - L::kBoardY) < L::kBoardD * 0.5 + 0.5 &&
-					x > L::kBoardX - L::kBoardW * 0.5 && x < L::kBoardX + L::kBoardW * 0.5 - 2.0) {
+					x > L::kBoardX - L::kBoardW * 0.5 + 2.0 && x < L::kBoardX + L::kBoardW * 0.5) {
 					g_knifeOn = true;
 					if (g_knifeAnim < 0.0) {
-						g_knifeX = Clamp(x, L::kBoardX - L::kBoardW * 0.5 + 0.8, L::kBoardX + L::kBoardW * 0.5 - 2.0);
+						g_knifeX = Clamp(x, L::kBoardX - L::kBoardW * 0.5 + 2.0, L::kBoardX + L::kBoardW * 0.5 - 0.8);
 					}
 				}
 			}
@@ -2135,6 +2156,9 @@ namespace Brew
 			g_brazier.Step(dt);
 			g_flask->Step(dt, g_brazier.Flame());
 			g_fallT += dt;
+			if (g_hold == Hold::Board && g_overPaster && g_tipT > 0.75) {
+				SpillBoard();  // (tipped far enough: off it slides)
+			}
 			// the knife's chop lands a moment after the click
 			if (g_knifeAnim >= 0.0) {
 				g_knifeAnim += dt;
@@ -2563,13 +2587,7 @@ namespace Brew
 				Vec3 base = BoardAt();
 				Quat T{};
 				if (g_hold == Hold::Board) {
-					base = g_carry;
-					if (g_overPaster) {
-						const Vec3   to = PasterAt() - base;
-						const double ang = std::atan2(to.y, to.x);
-						T = RotZ(ang) * RotY(Smooth(g_tipT) * 1.3) * RotZ(-ang);
-						base = base + Vec3{ 0, 0, 2.0 * g_tipT };
-					}
+					BoardHeld(base, T);
 				}
 				if (Game(Kit::Role::Board)) {
 					Pose p;
@@ -3472,7 +3490,7 @@ namespace Brew
 				return "Slide the burner's air vent open for more heat, shut for less";
 			}
 			if (g_hold == Hold::Coal) {
-				return "Over the brazier's pan: let go to drop it in";
+				return "Over the burner's cage (the clay pot under the flask): let go to drop it in";
 			}
 			if (g_hold == Hold::Taper) {
 				return g_taperLit ? (g_brazier.Lit() ? "The coals are lit: let go to put the taper down" : "Hold the lit taper over the coals in the pan") :
@@ -3485,7 +3503,7 @@ namespace Brew
 				return "Over the vial's mouth: let go to stopper it";
 			}
 			if (g_hold == Hold::Board) {
-				return "Over the stone mortar: let go to tip it in";
+				return "Hold its right end over the stone mortar: it tips, and the pieces slide in";
 			}
 			if (g_hold == Hold::Mash) {
 				return "Work the pestle round the bowl: the pieces mash down to a paste";
@@ -3507,7 +3525,7 @@ namespace Brew
 				if (r.ground < r.ChopLimit() - 0.04) {
 					return fmt::format("Move the knife over the {} and click to chop it, piece by piece", in.name);
 				}
-				return "Chopped. Drag the board by its right end to the stone mortar and tip it in, to mash to a paste";
+				return "Chopped. Pick the board up by its left end and hold its right end over the stone mortar: the pieces slide in";
 			}
 			if (g_hold == Hold::Muddle) {
 				return "Press round the bowl: the more you crush them, the more juice";
@@ -3547,7 +3565,7 @@ namespace Brew
 			}
 			if (!f.AllIn() && f.Temp() < hb::Flask::kSimmerLo - 0.05 && !anyRack) {
 				if (g_brazier.Coals() == 0) {
-					return "Drag a few lumps of charcoal from the dish into the brazier's pan";
+					return "Drag a few lumps of charcoal from the dish into the burner's cage (the clay pot under the flask)";
 				}
 				if (!g_brazier.Lit()) {
 					return g_fireSpell ? fmt::format("Light the coals: cast {} at them, or light the taper at the candle", g_fireSpell->GetName()) :
@@ -3874,11 +3892,11 @@ namespace Brew
 		{
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
-				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Drag the board by its right end over the stone mortar to tip the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
+				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Pick the board up by its left end and hold its right end over the stone mortar to slide the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
 				"Berries and grapes are juiced: drag them into the juicing bowl, crush them with its own pestle, and tip the juice into a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
-				"Heat: drag lumps of charcoal into the brazier's pan and light them, by casting a fire spell at them or with the taper (hold its end in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare. The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
+				"Heat: drag lumps of charcoal into the burner's cage (the clay pot under the flask) and light them, by casting a fire spell at them or with the taper (hold its end in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare. The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
 				"Distil: click the stopper lying by the burner to seal the flask, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
