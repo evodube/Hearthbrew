@@ -124,13 +124,9 @@ namespace Kit
 				return In(x, "commontable") ? 10 : In(x, "kitchen") ? 9 : In(x, "uppertable") || In(x, "noble") ? 7 : 3;
 			case Role::Mortar:
 			case Role::Pestle:
-				if (f.type == 'F' || Any(x, { "dwe", "broken" })) {
-					return 0;
-				}
-				if (n == "mortar and pestle") {
-					return 12;
-				}
-				return In(x, "mortarpestle") || In(x, "mortarandpestle") ? 10 : In(x, "mortar") && !Any(x, { "board", "brick", "wall" }) ? 6 : 0;
+				// ours: the game's is one mesh, its pestle welded into its bowl, and can't be ground with. The INI can
+				// still name one (split by its pieces then).
+				return 0;
 			case Role::Dish:
 				if (Any(x, { "salt", "silver", "gold", "soup", "stew", "mammoth", "cheese", "dwe", "pot" }) || Any(n, { "bowl of", "soup", "stew" })) {
 					return 0;
@@ -250,13 +246,14 @@ namespace Kit
 	{
 		// picks kept by an older Hearthbrew that it now makes differently (the flask is ours, the slop a bowl): let go
 		// once, so they're found again
-		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 3) {
-			for (const char* k : { "Flask", "Slop", "Vial" }) {
-				if (v < 2 || std::string_view(k) == "Vial") {
+		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 4) {
+			for (const char* k : { "Flask", "Slop", "Vial", "Mortar", "Pestle" }) {
+				const std::string_view key = k;
+				if (v < 2 || (v < 3 && key == "Vial") || key == "Mortar" || key == "Pestle") {
 					::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
 				}
 			}
-			::WritePrivateProfileStringA("Meshes", "Version", "3", kIni);
+			::WritePrivateProfileStringA("Meshes", "Version", "4", kIni);
 		}
 		const auto forms = Gather();
 		g_all.clear();

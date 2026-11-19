@@ -460,6 +460,20 @@ L = read_layout()
 def textures():
     tex_wood("wood", (512, 512), (176, 132, 88), (118, 82, 50), 0, 2, 45)
     tex_noise("stone", (512, 512), [(0, (96, 92, 86)), (0.5, (142, 136, 126)), (1, (186, 180, 168))], 3, 2.5, 30)
+    # the mortar: a grey granite, dark and light grains speckled through it, a faint vein or two
+    g = np.random.default_rng(31)
+    base = fbm((1024, 1024), 6, 4, 32)
+    rgb = colorize(base, [(0, (104, 102, 98)), (0.5, (138, 135, 129)), (1, (168, 164, 156))])
+    dark = g.random((1024, 1024)) < 0.05
+    light = g.random((1024, 1024)) < 0.04
+    rgb[dark] *= 0.45
+    rgb[light] = rgb[light] * 0.4 + np.array([226, 222, 214]) * 0.6
+    blur = np.asarray(Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).resize((512, 512), Image.LANCZOS), dtype=np.float64)
+    vein = np.abs(np.sin((fbm((512, 512), 4, 3, 33) * 3.0) * math.pi))
+    blur *= (0.97 + 0.03 * np.clip(vein * 6, 0, 1))[..., None]
+    save_tex("granite", blur, fbm((512, 512), 6, 8, 34) * 0.6 + base[::2, ::2] * 0.4, 2.5, 45)
+    # the pestle: turned pale wood (the grain running along it)
+    tex_wood("pestlewood", (512, 512), (186, 150, 104), (130, 96, 60), 0, 35, 35)
     tex_noise("iron", (512, 512), [(0, (38, 36, 34)), (0.6, (66, 63, 60)), (1, (92, 88, 84))], 4, 1.5, 120)
     tex_noise("brass", (512, 512), [(0, (118, 86, 34)), (0.5, (172, 132, 58)), (1, (214, 176, 96))], 5, 1.0, 200)
     # aged copper: dark and dull, with verdigris in the hollows
@@ -496,15 +510,24 @@ def lab():
     nif("Worktop", [("Worktop", top, "textures\\architecture\\farmhouse\\woodwalkway01", WOOD_S)])
 
     # the mortar: its base at the origin; the pestle: its grinding end at the origin, up along z
+    # a granite mortar: a foot, a belly swelling out, a rolled lip, and a deep round bowl inside
     mortar = Mesh()
     R, r, fl, rim = L["kMortarR"], L["kMortarIn"], L["kMortarFloor"], L["kMortarRim"]
-    mortar.lathe([(0.0, 0.0), (R - 0.6, 0.0), (R - 0.2, 0.4), (R, rim * 0.7), (R - 0.2, rim), (r + 0.2, rim), (r, rim - 0.5),
-                  (r * 0.85, fl + 0.9), (r * 0.5, fl + 0.12), (0.0, fl)], 48, urep=2.0)
-    nif("Mortar", [("Mortar", mortar, "stone", STONE_S)])
+    prof = [(0.0, 0.0), (R * 0.72, 0.0), (R * 0.78, 0.18), (R * 0.74, 0.42), (R * 0.86, 0.62), (R * 0.97, rim * 0.42), (R, rim * 0.68),
+            (R * 0.96, rim * 0.86), (R * 0.99, rim * 0.93), (R * 0.97, rim), (r + 0.25, rim + 0.02), (r + 0.05, rim - 0.15)]
+    # the bowl inside: a smooth round hollow down to its floor
+    for i in range(1, 13):
+        a = math.radians(90.0 * i / 12)
+        prof.append((r * math.cos(a) * 0.98 + 0.02, fl + (rim - 0.15 - fl) * (1.0 - math.sin(a))))
+    prof[-1] = (0.0, fl)
+    mortar.lathe(prof, 56, urep=3.0, vrep=1.5)
+    nif("Mortar", [("Mortar", mortar, "granite", (0.35, 28))])
+    # a turned wooden pestle: a rounded grinding end, a waist, a long handle with a bead and a knob
     pestle = Mesh()
     pl = L["kPestleLen"]
-    pestle.lathe([(0.0, 0.0), (0.8, 0.12), (1.0, 0.55), (0.85, 1.5), (0.55, pl * 0.42), (0.48, pl * 0.8), (0.62, pl * 0.94), (0.35, pl), (0.0, pl)], 32)
-    nif("Pestle", [("Pestle", pestle, "stone", STONE_S)])
+    pestle.lathe([(0.0, 0.0), (0.45, 0.03), (0.78, 0.18), (0.95, 0.5), (0.98, 0.85), (0.82, 1.35), (0.55, pl * 0.3), (0.42, pl * 0.5),
+                  (0.4, pl * 0.78), (0.5, pl * 0.84), (0.42, pl * 0.89), (0.46, pl * 0.95), (0.3, pl * 0.995), (0.0, pl)], 36, vrep=2.0)
+    nif("Pestle", [("Pestle", pestle, "pestlewood", (0.3, 22))])
 
     # a heap of powder (the DLL scales it, and dresses it in its ingredient's own skin)
     # a mound of powder: a heap with a peak and a rough, granular face, unit radius and height (the DLL scales it and
