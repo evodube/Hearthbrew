@@ -75,7 +75,7 @@ namespace hb
 		constexpr double kCoalsX = 1.0, kCoalsY = -1.5;
 		constexpr double kBellowsX = 10.2, kBellowsY = 2.6;
 		constexpr double kCandleX = -4.0, kCandleY = -0.5, kCandleH = 4.0;  // (beside the charcoal; ours this high)
-		constexpr double kCandleStickH = 9.0;  // the game's silver candlestick, this high
+		constexpr double kCandleStickH = 7.5;  // the game's silver candlestick, this high
 		constexpr double kTaperX = -9.3, kTaperY = -5.2;
 		constexpr double kFlaskX = kBurnerX, kFlaskY = kBurnerY, kFlaskZ = 6.0;  // its bottom, on the stand
 		constexpr double kBulbR = 4.0, kBulbZ = kFlaskZ + 4.0;                   // the round bulb's middle
