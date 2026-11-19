@@ -677,12 +677,12 @@ def lab():
     # bellows sit on, their nozzle in the burner's grate
     ph, bx, by, br = L["kPlinthH"], L["kBaseX"], L["kBaseY"], L["kBaseR"]
     base = Mesh()
-    base.lathe([(0.0, 0.0), (br - 0.3, 0.0), (br, 0.25), (br, ph - 0.45), (br - 0.12, ph - 0.12), (br - 0.45, ph), (br - 0.9, ph), (0.0, ph)],
-               96, center=(bx, by, 0), urep=1.0, vrep=1.0)
+    fh = L["kBaseFoot"]  # (the game's table top sits on it)
+    base.lathe([(0.0, 0.0), (br - 0.6, 0.0), (br - 0.4, 0.15), (br - 0.45, fh), (0.0, fh)], 96, center=(bx, by, 0), urep=1.0, vrep=1.0)
     nif("Plinth", [("Base", base, "slab", (0.4, 30))])
     crate = Mesh()
     crate.box(-0.5, 0.5, -0.5, 0.5, 0.0, 1.0, uscale=None)
-    nif("Crate", [("Crate", crate, "wood", WOOD_S)])
+    nif("Crate", [("Crate", crate, "board", WOOD_S)])
     damper = Mesh()
     damper.box(-0.7, 0.7, -0.08, 0.0, -0.3, 0.3, uscale=1.0)
     damper.cylinder((0, 0, 0), (0, -0.35, 0), 0.16, 10)

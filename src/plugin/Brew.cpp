@@ -185,7 +185,7 @@ namespace Brew
 			// water in the flask (and the bulb); the distillate in the retort; the coals' glow in the burner. Our plinth
 			// under it, the flask's stopper, the burner's air vent
 			Scene::Id app = -1, appWater = -1, appDrip = -1, appGlow = -1, plinth = -1, stopper = -1, damper = -1;
-			Scene::Id glassTeal = -1, glassGreen = -1, crate = -1;  // (our fine glass in the game's coarse glass's place)
+			Scene::Id glassTeal = -1, glassGreen = -1, crate = -1, baseTop = -1;  // (our fine glass in the game's coarse glass's place)
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
 					  slop = -1, vial = -1, vialCollar = -1, vialLiquid = -1, cork = -1, result = -1;
 			// The vial as the very potion being brewed: its own mesh (whatever mod replaced it), twice - the empty
@@ -1182,10 +1182,22 @@ namespace Brew
 				}
 				P.plinth = Ours("Plinth");
 				Scene::Place(P.plinth, {}, {}, 1.0f);
+				// the base's top: the game's alchemy table's own round top (its legs and the carving behind cut away)
+				P.baseTop = Scene::Add(kApp);
+				if (P.baseTop >= 0) {
+					Scene::KeepShapes(P.baseTop, { "table01:10", "table01:24" });
+					const double bs = L::kBaseScale;
+					Scene::Place(P.baseTop, { L::kBaseX, L::kBaseY - 70.8 * bs, L::kPlinthH - 66.0 * bs }, {}, static_cast<float>(bs));
+					auto& bl = Scene::LookOf(P.baseTop);
+					bl.clips[0][2] = 1.0f, bl.clips[0][3] = static_cast<float>(L::kPlinthH + 0.03);
+					bl.clips[1][2] = -1.0f, bl.clips[1][3] = static_cast<float>(-(L::kBaseFoot - 0.03));
+				}
 				// the bellows' crate, on the base under them (their nozzle in the burner's grate)
 				P.crate = Ours("Crate");
 				Scene::Place(P.crate, BellowsBodyAt() - Vec3{ 0, 0, BellowsBodyAt().z - L::kPlinthH }, RotZ(BellowsYaw()), 1.0f);
 				Scene::Stretch(P.crate, 4.2f, 2.6f, static_cast<float>(L::kBellowsZ - L::kPlinthH));
+				auto& cl = Scene::LookOf(P.crate);
+				cl.tint[0] = 0.55f, cl.tint[1] = 0.45f, cl.tint[2] = 0.36f;  // (dark, old wood)
 				P.stopper = Ours("CorkLoose");
 				P.damper = Ours("Damper");
 			}
@@ -1530,7 +1542,7 @@ namespace Brew
 		Vec3 PestleTop() { return g_pestleTip + Vec3{ 0.25, 0.15, 1.0 }.Normalized() * L::kPestleLen; }
 
 		// the flask's stopper, out: lying on the plinth by the burner
-		Vec3 StopperRest() { return { L::kBurnerX + 4.6, L::kBurnerY - 2.2, L::kPlinthH + 0.35 }; }
+		Vec3 StopperRest() { return { L::kBaseX + 7.6, L::kBaseY + 3.6, L::kPlinthH + 0.35 }; }  // (on the base, clear of the glass)
 
 		Vec3 HeadAt()
 		{
