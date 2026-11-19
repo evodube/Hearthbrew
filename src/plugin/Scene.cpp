@@ -241,6 +241,14 @@ namespace Scene
 			return true;
 		}
 
+		struct Vec3d
+		{
+			double x = 0, y = 0, z = 0;
+			Vec3d operator+(const Vec3d& o) const { return { x + o.x, y + o.y, z + o.z }; }
+			Vec3d operator*(double k) const { return { x * k, y * k, z * k }; }
+		};
+		std::function<double(const std::array<float, 3>&)> g_axisDist;
+
 		// Splits a mesh into a bowl and a pestle: its triangles in connected pieces (welded by position, across all its
 		// shapes, in the mesh's own space), the widest piece the bowl, the long thin pieces the pestle. Then checks the
 		// bowl for a hole where the pestle was (open edges low down inside the pestle's bounds): a modeller may have
@@ -382,7 +390,97 @@ namespace Scene
 					phi = { (std::max)(phi.x, pc.hi.x), (std::max)(phi.y, pc.hi.y), (std::max)(phi.z, pc.hi.z) };
 				}
 			}
+			// No piece of its own: the pestle's welded into the bowl. Find it by its handle instead: what stands up above
+			// the bowl (the top fifth of the mesh) is the pestle; its axis (the line those points lie along) runs down
+			// into the bowl, and every triangle close round that line is the pestle's.
+			bool   byAxis = false;
+			Vec3d  axisC, axisD;
+			double axisR = 0.0, axisFloor = 0.0;
 			if (pestle.empty()) {
+				double zmin = 1e9, zmax = -1e9;
+				for (const auto& v : wpos) {
+					zmin = (std::min)(zmin, double(v[2]));
+					zmax = (std::max)(zmax, double(v[2]));
+				}
+				const double h = zmax - zmin, cut = zmin + 0.8 * h;
+				std::vector<Vec3d> top;
+				for (const auto& v : wpos) {
+					if (v[2] > cut) {
+						top.push_back({ v[0], v[1], v[2] });
+					}
+				}
+				if (top.size() >= 8 && h > 1e-3) {
+					Vec3d m{};
+					for (const auto& p : top) {
+						m = m + p;
+					}
+					m = m * (1.0 / top.size());
+					double c[3][3]{};
+					for (const auto& p : top) {
+						const double d[3] = { p.x - m.x, p.y - m.y, p.z - m.z };
+						for (int i = 0; i < 3; ++i) {
+							for (int j = 0; j < 3; ++j) {
+								c[i][j] += d[i] * d[j];
+							}
+						}
+					}
+					// the top's own length is short: lean its axis toward straight up, through the mean of the points
+					Vec3d d{ 0, 0, 1 };
+					for (int it = 0; it < 40; ++it) {
+						Vec3d n{ c[0][0] * d.x + c[0][1] * d.y + c[0][2] * d.z, c[1][0] * d.x + c[1][1] * d.y + c[1][2] * d.z, c[2][0] * d.x + c[2][1] * d.y + c[2][2] * d.z };
+						const double l = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+						if (l < 1e-12) {
+							break;
+						}
+						d = n * (1.0 / l);
+					}
+					if (d.z < 0) {
+						d = d * -1.0;
+					}
+					auto dist = [&](const std::array<float, 3>& a_v) {
+						const Vec3d  q{ a_v[0] - m.x, a_v[1] - m.y, a_v[2] - m.z };
+						const double along = q.x * d.x + q.y * d.y + q.z * d.z;
+						const Vec3d  r{ q.x - d.x * along, q.y - d.y * along, q.z - d.z * along };
+						return std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
+					};
+					double r0 = 0.0;
+					for (const auto& p : top) {
+						r0 = (std::max)(r0, dist({ static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) }));
+					}
+					axisC = m;
+					axisD = d;
+					axisR = r0 * 1.5;  // (its grinding end's wider than its handle)
+					axisFloor = zmin + 0.12 * h;
+					// the pestle: every triangle wholly inside that round, above the bowl's floor
+					int count = 0, total = 0;
+					for (std::size_t s2 = 0; s2 < shapes.size(); ++s2) {
+						for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
+							bool in = true;
+							for (int k = 0; k < 3 && in; ++k) {
+								const int w = tri(s2, t, k);
+								in = w >= 0 && dist(wpos[w]) < axisR && wpos[w][2] > axisFloor;
+							}
+							count += in;
+							++total;
+						}
+					}
+					byAxis = total > 0 && count > total / 20 && count < total * 3 / 5;
+					if (byAxis) {
+						plo = { 1e9, 1e9, 1e9 };
+						phi = { -1e9, -1e9, -1e9 };
+						for (const auto& v : wpos) {
+							if (dist(v) < axisR && v[2] > axisFloor) {
+								plo = { (std::min)(plo.x, double(v[0])), (std::min)(plo.y, double(v[1])), (std::min)(plo.z, double(v[2])) };
+								phi = { (std::max)(phi.x, double(v[0])), (std::max)(phi.y, double(v[1])), (std::max)(phi.z, double(v[2])) };
+							}
+						}
+						spdlog::info("Split {}: its pestle is welded to its bowl: taken by its axis ({} of {} triangles)", a_p.model, count, total);
+					}
+					auto distTo = dist;
+					g_axisDist = [distTo](const std::array<float, 3>& a_v) { return distTo(a_v); };
+				}
+			}
+			if (pestle.empty() && !byAxis) {
 				a_p.partState = 2;
 				std::string list;
 				for (const auto& [root, pc] : pieces) {
@@ -391,6 +489,23 @@ namespace Scene
 				spdlog::warn("Split {}: no pestle found among its {} pieces:{}", a_p.model, pieces.size(), list);
 				return;
 			}
+			// a triangle is the pestle's: its piece is, or (welded) it lies wholly round the pestle's axis
+			auto isPestle = [&](std::size_t s2, std::size_t t) {
+				const int a = tri(s2, t, 0);
+				if (a < 0) {
+					return false;
+				}
+				if (!byAxis) {
+					return pestle.count(find(a)) != 0;
+				}
+				for (int k = 0; k < 3; ++k) {
+					const int w = tri(s2, t, k);
+					if (w < 0 || g_axisDist(wpos[w]) >= axisR || wpos[w][2] <= axisFloor) {
+						return false;
+					}
+				}
+				return true;
+			};
 			// a hole in the bowl where the pestle was: open edges (used by one triangle) low down inside the pestle's bounds
 			int holeEdges = 0, openEdges = 0;
 			if (a_p.part == 1) {
@@ -398,7 +513,7 @@ namespace Scene
 				for (std::size_t s2 = 0; s2 < shapes.size(); ++s2) {
 					for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
 						int v[3] = { tri(s2, t, 0), tri(s2, t, 1), tri(s2, t, 2) };
-						if (v[0] < 0 || pestle.count(find(v[0]))) {
+						if (v[0] < 0 || isPestle(s2, t)) {
 							continue;
 						}
 						for (int k = 0; k < 3; ++k) {
@@ -407,7 +522,7 @@ namespace Scene
 						}
 					}
 				}
-				const auto&  bw = pieces[bowl];
+				const auto&  bw = pieces[bowl];  // (welded: the whole)
 				const double top = bw.lo.z + 0.85 * (bw.hi.z - bw.lo.z);
 				const double pad = 0.05 * pieces[bowl].d[0];
 				for (const auto& [key, n] : edges) {
@@ -431,7 +546,7 @@ namespace Scene
 				std::vector<std::uint16_t> mine;
 				for (std::size_t t = 0; t < shapes[s2].idx.size() / 3; ++t) {
 					const int a = tri(s2, t, 0);
-					if (a < 0 || (pestle.count(find(a)) != 0) != (a_p.part == 2)) {
+					if (a < 0 || isPestle(s2, t) != (a_p.part == 2)) {
 						continue;
 					}
 					for (int k = 0; k < 3; ++k) {
@@ -470,9 +585,8 @@ namespace Scene
 			a_p.measured = true;
 			a_p.partState = holeEdges > 3 ? 3 : 1;
 			if (a_p.part == 1) {
-				spdlog::info("Split {}: {} pieces; the bowl {} triangles, the pestle {} piece(s); the bowl has {} open edges, {} where the pestle was{}",
-					a_p.model, pieces.size(), pieces[bowl].tris, pestle.size(), openEdges, holeEdges,
-					holeEdges > 3 ? ": a hole, so our own bowl wears its textures instead" : ": whole");
+				spdlog::info("Split {}: {} pieces; the pestle {}; the bowl has {} open edges, {} where the pestle was",
+					a_p.model, pieces.size(), byAxis ? "by its axis" : fmt::format("{} piece(s)", pestle.size()), openEdges, holeEdges);
 			}
 		}
 

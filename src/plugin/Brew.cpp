@@ -119,6 +119,7 @@ namespace Brew
 			// an egg: cracked on its dish's rim into two halves of shell (its own mesh, each cut at the middle), the
 			// yolk and white dropping in
 			bool                egg = false;
+			bool                ready = false;  // it comes in a bowl of its own (bone meal): set out as its dish, ready to pour
 			double              crackT = -1.0;  // time since it was cracked (-1: not yet)
 			Scene::Id           shellA = -1, shellB = -1, yolk = -1, white = -1;
 			Potions::Prep       prep = Potions::Prep::Grind;
@@ -141,8 +142,9 @@ namespace Brew
 		struct Props
 		{
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, knob = -1, knobPost = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
-					  slop = -1, vial = -1, cork = -1, result = -1;
+					  slop = -1, vial = -1, vialLiquid = -1, cork = -1, result = -1;
 			std::vector<Scene::Id> dishes;
+			std::vector<bool>      readyDish;  // the dish is an ingredient that comes in its own bowl
 			std::vector<std::pair<Scene::Id, int>> decor;
 			std::array<bool, static_cast<int>(Kit::Role::Count)> game{};  // the game's own mesh (fitted), not ours
 			bool pestleOurs = true;                                        // the pestle is ours (not split from the game's)
@@ -513,6 +515,7 @@ namespace Brew
 				Settle(id, Kit::Role::Dish, DishAt(k), { 2 * L::kDishR, 2 * L::kDishR, 0.0 }, 0.0, false, DishAt(k));
 				P.dishes.push_back(id);
 			}
+			P.readyDish.assign(P.dishes.size(), false);
 			// the burner and its knob, the stand, the flask, the water in it, the alembic
 			P.burner = KitAdd(Kit::Role::Burner);
 			Settle(P.burner, Kit::Role::Burner, { L::kBurnerX, L::kBurnerY, 0.0 }, { 5.4, 5.4, L::kFlameZ - 0.2 }, 0.0, false, { L::kBurnerX, L::kBurnerY, 0.0 });
@@ -533,6 +536,8 @@ namespace Brew
 			// the vial: an empty one of the game's if there is one; and its cork, on the bench beside it
 			P.vial = KitAdd(Kit::Role::Vial);
 			Scene::Hide(P.vial, true);
+			P.vialLiquid = Ours("Liquid");
+			Scene::Hide(P.vialLiquid, true);
 			P.cork = Ours("CorkLoose");
 			// the clutter at the back
 			static const Vec3 kSpots[] = { { -24.0, 13.0, 0.0 }, { -6.0, 14.0, 0.0 }, { 29.0, 12.0, 0.0 }, { 30.0, -11.0, 0.0 }, { -30.0, -13.0, 0.0 } };
@@ -546,6 +551,7 @@ namespace Brew
 				}
 			}
 			// the ingredients, on the rack, and their powders
+			int lastDish = static_cast<int>(P.dishes.size());
 			for (auto& in : g_ings) {
 				in.meshes = Kit::IngredientMeshes(in.name, in.model);
 				in.tried = 0;
@@ -564,6 +570,29 @@ namespace Brew
 				if (in.Liquid()) {
 					in.pool = Ours("Liquid");
 					Scene::Hide(in.pool, true);
+				}
+				// one that comes in a bowl of its own (bone meal): that bowl is its dish, set out at the front, ready to
+				// pour (the dishes from the right)
+				if (in.whole >= 0 && !in.Grinds() && !in.egg) {
+					std::string m = in.tried < static_cast<int>(in.meshes.size()) ? in.meshes[in.tried] : in.model, nm = in.name;
+					std::transform(m.begin(), m.end(), m.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					std::transform(nm.begin(), nm.end(), nm.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					bool bowl = m.find("bowl") != std::string::npos || m.find("dish") != std::string::npos || nm.find("bone meal") != std::string::npos;
+					for (const auto& sh : Scene::ShapeNames(in.whole)) {
+						bowl |= sh.find("bowl") != std::string::npos || sh.find("dish") != std::string::npos;
+					}
+					if (bowl && lastDish > 0) {
+						const int d = --lastDish;
+						Scene::Remove(P.dishes[d]);
+						P.dishes[d] = in.whole;
+						P.readyDish[d] = true;
+						in.ready = true;
+						in.at = Ing::At::Dish;
+						in.dish = d;
+						in.left = kDishFull;
+						in.kept = true;
+						spdlog::info("Lab: the {} comes in its own bowl: set out as its dish", in.name);
+					}
 				}
 				if (in.egg) {
 					in.yolk = Ours("Yolk");
@@ -587,29 +616,17 @@ namespace Brew
 			}
 			P.splitting = false;
 			if (bowl == 2 || pestle == 2) {
-				// no pestle of its own to take: our bowl and pestle, both in the game's mortar's textures
-				std::string d, n;
-				Scene::TexturePaths(P.mortar, d, n);
+				// it couldn't be split: the game's whole mortar as it is (its own pestle standing in it, its own look),
+				// and no pestle of ours beside it (grinding still works, in the bowl)
+				Scene::SetPart(P.mortar, 0);
 				Scene::Remove(P.pestle);
-				P.pestle = Ours("Pestle");
-				P.pestleOurs = true;
-				if (!d.empty()) {
-					Scene::SwapTextures(P.pestle, "Pestle", 0, d, n);
-				}
+				P.pestle = -1;
+				P.pestleOurs = false;
+				spdlog::info("Lab: the game's mortar couldn't be split: it's used whole");
+				return;
 			}
 			if (bowl == 3) {
 				spdlog::info("Lab: the game's mortar's bowl may have a gap where its pestle lay; it's kept (it looked whole in game)");
-			}
-			if (bowl == 2) {
-				std::string d, n;
-				Scene::TexturePaths(P.mortar, d, n);
-				Scene::Remove(P.mortar);
-				P.mortar = Ours("Mortar");
-				P.game[static_cast<int>(Kit::Role::Mortar)] = false;
-				if (!d.empty()) {
-					Scene::SwapTextures(P.mortar, "Mortar", 0, d, n);
-				}
-				spdlog::info("Lab: the game's mortar {}: our bowl wears its textures ({})", bowl == 3 ? "has a hole where its pestle was" : "couldn't be split", d);
 			}
 		}
 
@@ -749,6 +766,7 @@ namespace Brew
 				}
 			}
 			Scene::Hide(P.vial, true);
+			Scene::Hide(P.vialLiquid, true);
 			Scene::SetCamera({ 4.0, -8.0, 4.0 }, 46.0f);
 		}
 
@@ -1422,7 +1440,7 @@ namespace Brew
 					Scene::Hide(in.powder, true);
 				} else {
 					Scene::Hide(in.standIn, true);
-					if (in.at == Ing::At::Dish) {
+					if (in.at == Ing::At::Dish && !in.ready) {
 						Scene::Hide(in.whole, true);
 					}
 				}
@@ -1438,9 +1456,10 @@ namespace Brew
 					const double ang = std::atan2(to.y, to.x);
 					T = RotZ(ang) * RotY(Smooth(g_pourT) * 1.5) * RotZ(-ang);
 				}
-				if (Game(Kit::Role::Dish)) {
+				const bool ready = d < static_cast<int>(P.readyDish.size()) && P.readyDish[d];
+				if (Game(Kit::Role::Dish) || ready) {
 					Pose p;
-					if (FitBox(id, Kit::Get(Kit::Role::Dish), DishAt(d), { 2 * L::kDishR, 2 * L::kDishR, 0.0 }, 0.0, false, p)) {
+					if (FitBox(id, ready ? Kit::Mesh{} : Kit::Get(Kit::Role::Dish), DishAt(d), { 2 * L::kDishR + (ready ? 0.6 : 0.0), 2 * L::kDishR + (ready ? 0.6 : 0.0), 0.0 }, 0.0, false, p)) {
 						p.pos = base + T.Rotate(p.pos - DishAt(d));
 						p.q = T * p.q;
 						Apply(id, p);
@@ -1452,7 +1471,11 @@ namespace Brew
 					auto&        in = g_ings[i];
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
 					const double dh = DishHeight(id);
-					if (in.egg) {
+					if (in.ready) {
+						// its own bowl, its own powder in it, as it comes
+						Scene::Hide(in.powder, true);
+						Scene::Hide(in.standIn, true);
+					} else if (in.egg) {
 						Scene::Hide(in.powder, true);
 						Scene::Hide(in.pool, true);
 						DrawEgg(in, d, base, T, dh, full, held);
@@ -1570,13 +1593,31 @@ namespace Brew
 				if (FitBox(P.vial, Kit::Get(Kit::Role::Vial), g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
 					Apply(P.vial, p);
 					auto& vl = Scene::LookOf(P.vial);
-					vl.alpha = 1.0f;
+					vl.alpha = 0.38f;  // glass: what's in it shows
+					vl.shadow = false;
+					vl.occludes = false;
 				}
-				// what's in it so far, as a glint at its mouth
-				if (g_flask->InVial() > 0.02) {
-					const float c[4] = { g_brew.colour[0], g_brew.colour[1], g_brew.colour[2], static_cast<float>(Clamp(g_flask->InVial(), 0.0, 1.0) * 0.5) };
-					sp.push_back(Sprite(g_vialAt + Vec3{ 0, 0, L::kVialH * 0.5 }, 1.2f, c, Render3D::Sprite::Kind::Glow));
+				// what's in it: a level of the distillate, clear or clouded by what's been let in
+				if (P.vialLiquid >= 0) {
+					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads), 0.0, 1.0);
+					Scene::Hide(P.vialLiquid, fill < 0.02);
+					if (fill >= 0.02) {
+						const double z = 0.35 + fill * L::kVialH * 0.5;
+						Scene::Place(P.vialLiquid, g_vialAt + Vec3{ 0, 0, z }, {}, 1.0f);
+						Scene::Stretch(P.vialLiquid, 0.95f, 0.95f, 1.0f);
+						const double cloud = g_flask->InVial() > 0.0 ? Clamp(g_flask->CutInVial() / g_flask->InVial() * 2.5, 0.0, 1.0) : 0.0;
+						auto&        ll = Scene::LookOf(P.vialLiquid);
+						for (int c = 0; c < 3; ++c) {
+							ll.lift[c] = static_cast<float>(g_brew.colour[c] + (0.8 - g_brew.colour[c]) * cloud * 0.6);
+						}
+						ll.lift[3] = 0.95f;
+						ll.alpha = static_cast<float>(0.75 + 0.2 * cloud);
+						ll.shadow = false;
+						ll.unshadowed = true;
+						ll.occludes = false;
+					}
 				}
+
 			}
 			// ---- the grains: powder, drops
 			for (const auto& g : g_grains) {
@@ -1714,7 +1755,7 @@ namespace Brew
 			}
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				const auto& in = g_ings[i];
-				const auto text = in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
+				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
 				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
 				                                fmt::format("The {} into a dish (a powder already)", in.name);
 				out.push_back({ text, in.at == Ing::At::Dish });
