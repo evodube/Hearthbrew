@@ -647,6 +647,12 @@ def lab():
     vial.lathe([(0.0, 0.0), (1.0, 0.0), (1.15, 0.3), (1.15, vh * 0.62), (0.5, vh * 0.8), (0.42, vh - 0.2), (0.55, vh), (0.0, vh)], 28)
     cork.cylinder((0, 0, vh - 0.5), (0, 0, vh + 0.45), 0.44, 12)
     nif("Vial", [("Glass", vial, "glass", GLASS_S)])  # (open: its cork lies by it till it's stoppered)
+    # what's in the vial: a column of liquid inside its body, unit high (the DLL stretches it to the level), its base at
+    # the vial's floor
+    col = Mesh()
+    ir = 1.0
+    col.lathe([(0.0, 0.0), (ir * 0.9, 0.0), (ir, 0.06), (ir, 1.0), (0.0, 1.0)], 28)
+    nif("VialLiquid", [("Liquid", col, "water", (2.0, 120))])
     nif("Cork", [("Cork", cork, "cork", MATTE_S)])
     # a cork on its own (its base at the origin), lying on the bench by the vial till it's needed
     loose = Mesh()

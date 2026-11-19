@@ -102,7 +102,8 @@ namespace Brew
 			Dish,        // carried over the flask, pouring
 			Knob,        // the burner's knob, turned
 			Vial,        // slid under the spout or away
-			Squeeze      // berries squeezed in their dish
+			Squeeze,     // berries squeezed in their dish
+			Cork         // carried to the vial's mouth to stopper it
 		};
 
 		struct Ing
@@ -123,6 +124,7 @@ namespace Brew
 			bool                paste = false;  // crushed to a paste (garlic)
 			bool                bulb = false;   // a head broken into its cloves at the first knocks (garlic)
 			Scene::Id           cloves = -1;
+			Scene::Id           contents = -1;  // a ready bowl's contents, drawn apart from its bowl (they go as it's poured)
 			bool                ready = false;  // it comes in a bowl of its own (bone meal): set out as its dish, ready to pour
 			double              crackT = -1.0;  // time since it was cracked (-1: not yet)
 			Scene::Id           shellA = -1, shellB = -1, yolk = -1, white = -1;
@@ -206,6 +208,7 @@ namespace Brew
 		Vec3   g_vialAt{ L::kVialAsideX, L::kVialAsideY, 0.0 };
 		double g_pourT = 0.0, g_tipT = 0.0;  // the held dish's tip (0..1, eased), the mortar's
 		double g_pourSound = 0.0;
+		double g_corkIn = -1.0;  // when the cork went into the vial (-1: not yet)
 		int    g_overDish = -1;  // the dish the carried mortar is over
 		bool   g_overFlask = false;
 
@@ -263,6 +266,7 @@ namespace Brew
 		Vec3   SpoutAt() { return { L::kSpoutX, L::kSpoutY, L::kSpoutZ - 0.4 }; }
 		Vec3   VialUnderAt() { return { L::kSpoutX, L::kSpoutY, 0.0 }; }
 		Vec3   KnobAt() { return { L::kKnobX, L::kKnobY, L::kKnobZ }; }
+		Vec3   ResultAt() { return { L::kVialAsideX, L::kVialAsideY, 0.0 }; }  // the finished potion: where the vial stands aside
 		Vec3   CorkAt() { return { L::kVialAsideX + 3.2, L::kVialAsideY - 1.5, 0.45 }; }
 		double FloorZ() { return L::kMortarFloor + 0.25; }
 		double LiquidZ() { return L::kLiquidZ - (g_flask ? g_flask->Run() * 2.4 : 0.0); }
@@ -542,7 +546,7 @@ namespace Brew
 			// the vial: an empty one of the game's if there is one; and its cork, on the bench beside it
 			P.vial = KitAdd(Kit::Role::Vial);
 			Scene::Hide(P.vial, true);
-			P.vialLiquid = Ours("Liquid");
+			P.vialLiquid = Ours("VialLiquid");
 			Scene::Hide(P.vialLiquid, true);
 			P.cork = Ours("CorkLoose");
 			// the clutter at the back
@@ -597,12 +601,23 @@ namespace Brew
 						in.dish = d;
 						in.left = kDishFull;
 						in.kept = true;
+						// its contents apart from its bowl (its flattest part), to go down as it's poured; with only one
+						// part, the bowl's swapped for an empty dish once it's poured out
+						if (Scene::ShapeNames(in.whole).size() >= 2) {
+							Scene::LookOf(in.whole).hideFlat = true;
+							in.contents = Scene::Add(in.tried < static_cast<int>(in.meshes.size()) ? in.meshes[in.tried] : in.model);
+							if (in.contents >= 0) {
+								Scene::LookOf(in.contents).onlyFlat = true;
+								Scene::Hide(in.contents, true);
+							}
+						}
 						spdlog::info("Lab: the {} comes in its own bowl: set out as its dish", in.name);
 					}
 				}
 				if (in.bulb) {
 					in.cloves = Ours("GarlicCloves");
 					Scene::Hide(in.cloves, true);
+					Scene::Hide(in.contents, true);
 				}
 				if (in.egg) {
 					in.yolk = Ours("Yolk");
@@ -654,6 +669,7 @@ namespace Brew
 			g_pourT = g_tipT = 0.0;
 			g_overDish = -1;
 			g_overFlask = false;
+			g_corkIn = -1.0;
 			g_grains.clear();
 		}
 
@@ -778,12 +794,12 @@ namespace Brew
 				Swaps(P.result, g_given);
 				if (P.result >= 0) {
 					Scene::Hide(P.result, true);
-					g_fits.push_back({ P.result, Kit::Role::Count, { 4.0, -10.0, 0.0 }, { 0.0, 0.0, 7.5 }, 0.3, false });
+					g_fits.push_back({ P.result, Kit::Role::Count, ResultAt(), { 0.0, 0.0, 6.5 }, 0.3, false });
 				}
 			}
 			Scene::Hide(P.vial, true);
 			Scene::Hide(P.vialLiquid, true);
-			Scene::SetCamera({ 4.0, -8.0, 4.0 }, 46.0f);
+			Scene::SetCamera(ResultAt() + Vec3{ -2.0, 0.0, 3.5 }, 40.0f);
 		}
 
 		// ---------------------------------------------------------------- picking
@@ -868,13 +884,14 @@ namespace Brew
 				g_wickAt = g_burner.Wick();
 				return;
 			}
-			// the cork: stoppers the vial once something's in it
+			// the cork: picked up, carried to the vial's mouth to stopper it
 			if (NearScreen(CorkAt(), mx, my, 1.0, 22.0f)) {
-				if (CanStopperNow()) {
-					Post(Act::Stopper);
-				} else {
+				if (!CanStopperNow()) {
 					Toast("Nothing's been distilled into the vial yet");
+					return;
 				}
+				g_hold = Hold::Cork;
+				g_carry = CorkAt() + Vec3{ 0, 0, 3.0 };
 				return;
 			}
 			// the vial
@@ -1020,6 +1037,12 @@ namespace Brew
 			case Hold::Knob:
 				Audio::Take("knob_", 0.6f);
 				break;
+			case Hold::Cork:
+				// over the vial's mouth: pushed in, and the brew's done
+				if (NearScreen(g_vialAt + Vec3{ 0, 0, L::kVialH + 0.4 }, mx, my, 1.4, 34.0f)) {
+					g_corkIn = g_clock;
+				}
+				break;
 			case Hold::Vial:
 				{
 					const Vec3 u = VialUnderAt();
@@ -1059,6 +1082,11 @@ namespace Brew
 				break;
 			case Hold::Knob:
 				g_burner.SetWick(g_wickAt + (g_grabY - my) * 0.0035 / (std::max)(0.3f, g_ui));
+				break;
+			case Hold::Cork:
+				if (OnPlane(mx, my, L::kVialH + 1.5, x, y)) {
+					g_carry = { x, y, L::kVialH + 1.5 };
+				}
 				break;
 			case Hold::Vial:
 				if (OnPlane(mx, my, 0.0, x, y)) {
@@ -1523,6 +1551,18 @@ namespace Brew
 						p.pos = base + T.Rotate(p.pos - DishAt(d));
 						p.q = T * p.q;
 						Apply(id, p);
+						// a ready bowl's contents: the same, shrunk toward the bowl's floor as they're poured
+						if (const int i = IngInDish(d); ready && i >= 0 && g_ings[i].contents >= 0) {
+							const double k = std::sqrt(Clamp(g_ings[i].left / kDishFull, 0.0, 1.0));
+							if (k < 0.08) {
+								Scene::Hide(g_ings[i].contents, true);
+							} else {
+								Pose c = p;
+								c.pos = base + (p.pos - base) * k;
+								c.s = static_cast<float>(p.s * k);
+								Apply(g_ings[i].contents, c);
+							}
+						}
 					}
 				} else {
 					Scene::Place(id, base, T, 1.0f);
@@ -1551,6 +1591,16 @@ namespace Brew
 						// its own bowl, its own powder in it, as it comes
 						Scene::Hide(in.powder, true);
 						Scene::Hide(in.standIn, true);
+						if (in.contents < 0 && full < 0.02 && !held) {
+							// poured out, and its contents can't be drawn apart: an empty dish in its place
+							P.dishes[d] = KitAdd(Kit::Role::Dish);
+							P.readyDish[d] = false;
+							Scene::Hide(in.whole, true);
+							in.ready = false;
+							if (!Game(Kit::Role::Dish)) {
+								Scene::Place(P.dishes[d], DishAt(d), {}, 1.0f);
+							}
+						}
 					} else if (in.egg) {
 						Scene::Hide(in.powder, true);
 						Scene::Hide(in.pool, true);
@@ -1665,7 +1715,17 @@ namespace Brew
 			}
 			// ---- the vial: under the spout or aside (stood up to the vial's height); its cork lying by
 			Scene::Hide(P.cork, g_phase == Phase::Result);
-			Scene::Place(P.cork, CorkAt(), RotY(kPi * 0.5) * RotZ(0.3), 1.0f);
+			if (g_corkIn >= 0.0) {
+				const double k = Smooth((g_clock - g_corkIn) / 0.35);
+				Scene::Place(P.cork, g_vialAt + Vec3{ 0, 0, L::kVialH + 0.9 - 0.55 * k }, {}, 1.0f);  // (pushed down into its neck)
+				if (g_clock - g_corkIn > 0.55 && g_phase == Phase::Brewing) {
+					Post(Act::Stopper);
+				}
+			} else if (g_hold == Hold::Cork) {
+				Scene::Place(P.cork, g_carry, {}, 1.0f);
+			} else {
+				Scene::Place(P.cork, CorkAt(), RotY(kPi * 0.5) * RotZ(0.3), 1.0f);
+			}
 			if (g_phase != Phase::Result) {
 				Pose p;
 				if (FitBox(P.vial, Kit::Get(Kit::Role::Vial), g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
@@ -1680,9 +1740,10 @@ namespace Brew
 					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads), 0.0, 1.0);
 					Scene::Hide(P.vialLiquid, fill < 0.02);
 					if (fill >= 0.02) {
-						const double z = 0.35 + fill * L::kVialH * 0.5;
-						Scene::Place(P.vialLiquid, g_vialAt + Vec3{ 0, 0, z }, {}, 1.0f);
-						Scene::Stretch(P.vialLiquid, 0.95f, 0.95f, 1.0f);
+						// a column from the vial's floor to the level, inside its glass (up to its shoulder)
+						const double level = 0.1 + fill * L::kVialH * 0.55;
+						Scene::Place(P.vialLiquid, g_vialAt + Vec3{ 0, 0, 0.32 }, {}, 1.0f);
+						Scene::Stretch(P.vialLiquid, 1.0f, 1.0f, static_cast<float>(level));
 						const double cloud = g_flask->InVial() > 0.0 ? Clamp(g_flask->CutInVial() / g_flask->InVial() * 2.5, 0.0, 1.0) : 0.0;
 						auto&        ll = Scene::LookOf(P.vialLiquid);
 						for (int c = 0; c < 3; ++c) {
@@ -1718,7 +1779,7 @@ namespace Brew
 				}
 				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
 					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
-					sp.push_back(Sprite({ 4.0, -10.0, 4.0 }, 6.0f, c, Render3D::Sprite::Kind::Glow));
+					sp.push_back(Sprite(ResultAt() + Vec3{ 0, 0, 3.5 }, 6.0f, c, Render3D::Sprite::Kind::Glow));
 				}
 			}
 			Scene::SetSprites(std::move(sp));
@@ -1847,7 +1908,7 @@ namespace Brew
 			out.push_back({ "Let it steep at a simmer", g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
 			out.push_back({ "Seat the alembic's head", g_flask->HeadOn() });
 			out.push_back({ "Distil the clear heart into the vial", g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
-			out.push_back({ "Stopper the vial (click the cork)", false });
+			out.push_back({ "Stopper the vial (carry the cork to it)", false });
 			return out;
 		}
 
@@ -1865,6 +1926,9 @@ namespace Brew
 			}
 			if (g_hold == Hold::Knob) {
 				return "Up for more flame, down for less";
+			}
+			if (g_hold == Hold::Cork) {
+				return "Over the vial's mouth: let go to stopper it";
 			}
 			if (g_hold == Hold::Squeeze) {
 				return "Squeezing... keep holding till they're dry";
@@ -1940,7 +2004,7 @@ namespace Brew
 				return "Turn the flame up to distil";
 			}
 			if (f.Done()) {
-				return "The flask's run dry. Click the cork to stopper the vial";
+				return "The flask's run dry. Carry the cork to the vial to stopper it";
 			}
 			const double c = f.Cloudiness();
 			if (f.Run() < hb::Flask::kHeads) {
@@ -1952,7 +2016,7 @@ namespace Brew
 				}
 				return g_vialUnder ? "Running clear into the vial" : "Running clear: slide the vial under the spout";
 			}
-			return g_vialUnder ? "Clouding again: pull the vial away, and click the cork to stopper it" : "The tails: click the cork to stopper the vial when you're ready";
+			return g_vialUnder ? "Clouding again: pull the vial away, and carry the cork to it" : "The tails: carry the cork to the vial when you're ready";
 		}
 
 		bool MenuBtnInk(const char* a_id, const std::string& a_label, float a_cx, float a_y, bool a_enabled)
@@ -2194,7 +2258,7 @@ namespace Brew
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
 				"Distil: click the alembic lying on the bench to seat it on the flask's neck, and turn the flame up. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
-				"Stopper the vial when you're done: click the cork beside it (or the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
+				"Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
 			};
 			const float  w = S(600);
 			float        h = S(70);
@@ -2363,7 +2427,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialLiquid" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
