@@ -156,17 +156,8 @@ namespace Kit
 				// a plain wooden bowl under the spout (a bucket comes with milk in it)
 				return Score(Role::Dish, f);
 			case Role::Vial:
-				// an empty potion bottle or vial: not a wine bottle, nothing full
-				if ((f.type != 'M' && f.type != 'S') || Any(x, { "wine", "mead", "ale", "skooma", "milk", "dwe", "broken", "full", "sujamma", "flin", "shein", "brandy" })) {
-					return 0;
-				}
-				if ((In(x, "empty") || In(n, "empty")) && Any(x + n, { "potion", "vial", "poison", "philter", "elixir" })) {
-					return 10;
-				}
-				if (In(x, "vial") || In(n, "vial")) {
-					return 8;
-				}
-				return In(n, "empty") && Any(x + n, { "bottle", "flask" }) ? 4 : 0;
+				// ours: the game has no empty potion bottle (its potions come corked and full). The INI can name one.
+				return 0;
 			default:
 				return 0;
 			}
@@ -259,11 +250,13 @@ namespace Kit
 	{
 		// picks kept by an older Hearthbrew that it now makes differently (the flask is ours, the slop a bowl): let go
 		// once, so they're found again
-		if (::GetPrivateProfileIntA("Meshes", "Version", 0, kIni) < 2) {
-			for (const char* k : { "Flask", "Slop" }) {
-				::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
+		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 3) {
+			for (const char* k : { "Flask", "Slop", "Vial" }) {
+				if (v < 2 || std::string_view(k) == "Vial") {
+					::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
+				}
 			}
-			::WritePrivateProfileStringA("Meshes", "Version", "2", kIni);
+			::WritePrivateProfileStringA("Meshes", "Version", "3", kIni);
 		}
 		const auto forms = Gather();
 		g_all.clear();

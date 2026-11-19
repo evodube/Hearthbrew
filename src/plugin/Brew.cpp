@@ -1475,14 +1475,10 @@ namespace Brew
 						}
 					} else {
 						// on the bowl's floor, inside its sloping sides
-						// (tipped with the dish, sliding toward its lip as it pours)
-						Vec3 slide{};
-						if (held) {
-							const Vec3   to = MouthAt() - base;
-							const double ang = std::atan2(to.y, to.x);
-							slide = Vec3{ std::cos(ang), std::sin(ang), 0.0 } * (L::kDishR * 0.3 * Smooth(g_pourT));
-						}
-						Heap(in, base + T.Rotate(slide + Vec3{ 0, 0, dh * 0.2 }), L::kDishR * 0.55 * std::sqrt(full), g_flask->At(i).Paste(), T);
+						// tipped with the dish, kept to the bowl's floor (a bowl narrows to it: a wider heap would show through
+						// its side when it's tipped), smaller while it's tipped
+						const double tipK = held ? 1.0 - 0.4 * Smooth(g_pourT) : 1.0;
+						Heap(in, base + T.Rotate(Vec3{ 0, 0, dh * 0.24 }), L::kDishR * 0.42 * std::sqrt(full) * tipK, g_flask->At(i).Paste(), T);
 					}
 				}
 			}

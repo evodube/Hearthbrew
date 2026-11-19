@@ -9,8 +9,9 @@
 //
 // The game brews as it always does (your skill, perks and Fortify Alchemy, the ingredients used up, the effects learnt,
 // the skill raised). Brewing it by hand then swaps that potion for one of the same effects, as much stronger and longer
-// as the rank earned (or weaker, if it Failed), made the way the game makes its own potions so it's kept in the save
-// like any brewed potion, and named for its rank ("Master Poison of Paralysis"). Quick Brew leaves the game's own.
+// as the rank earned (or weaker, if it Failed), named for its rank ("Master Poison of Paralysis"): one of the empty
+// potions in Hearthbrew.esp, made into it (as Hearthcooking's dishes), kept whole in the SKSE co-save. Quick Brew leaves
+// the game's own.
 namespace Potions
 {
 	// How an ingredient's made ready: ground in the mortar, or (a liquid, or a powder already) straight into a dish

@@ -45,14 +45,16 @@ went and what to do better next time. The bonus sits on top of everything the ga
 INI sets what a Master earns (the other ranks are steps up to it), `FailedPenalty` what a Failed brew loses, and
 `[Names]` the words for each rank.
 
-The hand-brewed potion is made the way the game makes its own brewed potions, so it's kept in your save like any
-other; the SKSE co-save only remembers which ones are ranked, to keep their names.
+`Hearthbrew.esp` (a light plugin, ESL-flagged) holds 500 empty potions. The first time you brew a potion of a given
+strength by hand, one of them is made into it (its name with the rank in front, the brewed potion's bottle, its
+effects stronger or weaker, its value, the merchants' keyword), and the SKSE co-save keeps what each one is, so they
+stay what they are across saves.
 
 ## The lab's things
 
 The lab uses the game's own meshes wherever your load order has them: the table, the mortar and pestle, wooden bowls
-for the dishes and the slop dish under the spout, an oil lamp (or a candle) for the burner, and an empty potion
-bottle or vial for the vial if your game has one; nothing else is set about. The
+for the dishes and the slop dish under the spout, an oil lamp (or a candle) for the burner; nothing else is set
+about. The
 game's mortar and pestle are one mesh: Hearthbrew splits it into its pieces (the bowl, the long thin pestle) so the
 pestle can grind (if it can't be split, Hearthbrew's own bowl and pestle wear the game's mortar's textures). The ingredients are drawn from their own meshes; if one has nothing the lab can draw, every other mesh carrying
 the ingredient's name is tried (an item's, a static's, the plant it's picked from) and the one that shows is kept in
@@ -82,7 +84,7 @@ g++ -std=c++20 -O2 -o build/lab_test tests/lab_test.cpp src/sim/Lab.cpp && ./bui
 
 Requires SKSE64 and Address Library for SKSE Plugins. SKSE Menu Framework is optional (settings page); everything is
 also in `Hearthbrew.ini`. One DLL for SE 1.5.97, AE 1.6.x and 1.7.104 (SKSE 2.3.x), Steam and GOG, as Hearthcooking.
-No plugin file (ESP) needed. Not for Skyrim VR.
+Not for Skyrim VR.
 
 ## Credits
 

@@ -136,6 +136,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$p/Sounds", "$p/Fonts", "$p/UI" | Out-Null
           Copy-Item build/Release/Hearthbrew.dll "$out/Data/SKSE/Plugins/"
           Copy-Item Hearthbrew.ini "$out/Data/SKSE/Plugins/"
+          Copy-Item Hearthbrew.esp "$out/Data/"
           Copy-Item assets/game_sounds/*.wav "$p/Sounds/"
           Copy-Item assets/fonts/* "$p/Fonts/"
           Copy-Item assets/ui/*.rgba "$p/UI/"

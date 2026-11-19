@@ -3,6 +3,7 @@
 #include "Potions.h"
 
 #include "Config.h"
+#include "EspIds.h"
 
 namespace Potions
 {
@@ -15,13 +16,35 @@ namespace Potions
 		bool                             g_fromPack = false;  // (the potion that reached the pack: the crafting event's can be the menu's "Unknown Potion")
 		std::vector<RE::IngredientItem*> g_used;
 
-		// the potions that are ours: their created form, their rank, and the game's name for them
-		struct Ours
+		// the hand-brewed potions: our empty potions (Hearthbrew.esp), each made into one, and what it is (kept in the
+		// co-save whole: the game's brewed potion it was made from comes and goes)
+		struct Fx
 		{
-			std::uint8_t rank = 0;
-			std::string  base;
+			RE::FormID    effect = 0;  // the magic effect
+			float         magnitude = 0.0f, cost = 0.0f;
+			std::uint32_t area = 0, duration = 0;
 		};
-		std::map<RE::FormID, Ours> g_ours;
+		struct Slot
+		{
+			bool                     used = false;
+			std::uint8_t             rank = 0;
+			bool                     poison = false;
+			std::string              base, model;  // the game's name for it, its bottle
+			float                    weight = 0.5f;
+			std::int32_t             value = 1;
+			std::uint32_t            flags = 0;  // ENIT's (medicine, poison ...), as the game's potion had them
+			RE::FormID               sound = 0;  // its drinking sound
+			std::vector<Fx>          fx;
+			std::vector<RE::Effect*> ours;  // the effects made for it
+			std::vector<RE::BGSKeyword*> keywords;
+		};
+		std::array<Slot, EspIds::kPotionSlots> g_slots;
+
+		RE::AlchemyItem* SlotForm(int a_k)
+		{
+			auto* dh = RE::TESDataHandler::GetSingleton();
+			return dh ? dh->LookupForm<RE::AlchemyItem>(EspIds::kFirstPotion + static_cast<RE::FormID>(a_k), EspIds::kPlugin) : nullptr;
+		}
 
 		std::string Lower(std::string a_s)
 		{
@@ -111,7 +134,7 @@ namespace Potions
 					}
 				} else if (a_e->newContainer == kPlayer && a_e->oldContainer == 0) {
 					// a potion that appears in the pack at the lab: brewed (in case the crafting event didn't come)
-					if (auto* potion = form->As<RE::AlchemyItem>(); potion && potion->IsDynamicForm() && !potion->IsFood() && !g_ours.count(potion->GetFormID())) {
+					if (auto* potion = form->As<RE::AlchemyItem>(); potion && potion->IsDynamicForm() && !potion->IsFood()) {
 						Brewed(potion, true);
 					}
 				}
@@ -147,6 +170,72 @@ namespace Potions
 			} else if (Has(n, { "paraly" })) {
 				set(0.62f, 0.6f, 0.2f);
 			}
+		}
+
+		std::string Named(int a_rank, const std::string& a_base);
+
+		// Makes slot k the potion it's set to be (its name, bottle, effects, value, the merchants' keyword)
+		bool Bind(int a_k)
+		{
+			auto* f = SlotForm(a_k);
+			auto& sl = g_slots[a_k];
+			if (!f) {
+				return false;
+			}
+			const auto name = Named(sl.rank, sl.base);
+			f->fullName = name.c_str();
+			if (!sl.model.empty()) {
+				f->SetModel(sl.model.c_str());
+			}
+			f->weight = sl.weight;
+			f->data.costOverride = (std::max)(1, sl.value);
+			f->data.flags = REX::EnumSet<RE::AlchemyItem::AlchemyFlag, std::uint32_t>(static_cast<RE::AlchemyItem::AlchemyFlag>(sl.flags));
+			f->data.flags.set(RE::AlchemyItem::AlchemyFlag::kCostOverride);
+			if (sl.poison) {
+				f->data.flags.set(RE::AlchemyItem::AlchemyFlag::kPoison);
+			}
+			f->data.flags.reset(RE::AlchemyItem::AlchemyFlag::kFoodItem);
+			f->data.consumptionSound = sl.sound ? RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(sl.sound) : nullptr;
+			f->data.addictionItem = nullptr;
+			f->data.addictionChance = 0.0f;
+			f->effects.clear();
+			for (auto* e : sl.ours) {
+				delete e;
+			}
+			sl.ours.clear();
+			RE::Effect* costliest = nullptr;
+			std::uint32_t hostile = 0;
+			for (const auto& x : sl.fx) {
+				auto* mgef = RE::TESForm::LookupByID<RE::EffectSetting>(x.effect);
+				if (!mgef) {
+					continue;
+				}
+				auto* e = new RE::Effect();
+				e->baseEffect = mgef;
+				e->effectItem.magnitude = x.magnitude;
+				e->effectItem.area = x.area;
+				e->effectItem.duration = x.duration;
+				e->cost = x.cost;
+				f->effects.push_back(e);
+				sl.ours.push_back(e);
+				hostile += mgef->IsHostile() ? 1 : 0;
+				if (!costliest || e->cost > costliest->cost) {
+					costliest = e;
+				}
+			}
+			f->hostileCount = hostile;
+			f->avEffectSetting = costliest ? costliest->baseEffect : nullptr;
+			// the merchants' keyword: potions to the apothecary as potions, poisons as poisons
+			if (!sl.keywords.empty()) {
+				f->RemoveKeywords(sl.keywords);
+				sl.keywords.clear();
+			}
+			if (auto* kw = RE::TESForm::LookupByEditorID<RE::BGSKeyword>(sl.poison ? "VendorItemPoison" : "VendorItemPotion"); kw && !f->HasKeyword(kw)) {
+				f->AddKeyword(kw);
+				sl.keywords.push_back(kw);
+			}
+			sl.used = true;
+			return true;
 		}
 
 		std::string Named(int a_rank, const std::string& a_base)
@@ -398,136 +487,217 @@ namespace Potions
 		a_name = a_brew.name;
 		auto* plain = a_brew.potion;
 		auto* pc = RE::PlayerCharacter::GetSingleton();
-		auto* mgr = RE::BGSCreatedObjectManager::GetSingleton();
-		if (!plain || !pc || !mgr) {
+		if (!plain || !pc) {
 			return plain;
 		}
 		const auto&  cfg = Config::Get();
 		const double b = hb::RankBonus(a_rank, cfg.maxBonus / 100.0, cfg.failedPenalty / 100.0);
-		const float  k = static_cast<float>(1.0 + b);
+		const double k = 1.0 + b;
 		const int    rank = static_cast<int>(a_rank);
 
-		// the same effects, as much stronger and longer as the rank earned (and a hair's difference of their own in
-		// the magnitude, too small to show, so the game never takes one for its own potion of the same strength)
-		RE::BSTArray<RE::Effect> effects;
+		// what it is: the same effects, as much stronger and longer as the rank earned
+		Slot want;
+		want.rank = static_cast<std::uint8_t>(rank);
+		want.poison = plain->IsPoison();
+		want.base = a_brew.name;
+		want.model = plain->GetModel() ? plain->GetModel() : "";
+		want.weight = plain->weight;
+		want.value = (std::max)(1, static_cast<int>(std::lround(plain->GetGoldValue() * k)));
+		want.flags = plain->data.flags.underlying();
+		want.sound = plain->data.consumptionSound ? plain->data.consumptionSound->GetFormID() : 0;
 		for (auto* e : plain->effects) {
 			if (!e || !e->baseEffect) {
 				continue;
 			}
-			// (built field by field, without the conditions: a copy of those would be freed twice)
-			effects.push_back(RE::Effect());
-			auto& n = effects[effects.size() - 1];
-			n.effectItem = e->effectItem;
-			n.baseEffect = e->baseEffect;
-			n.effectItem.magnitude = e->effectItem.magnitude * k + 0.0001f * static_cast<float>(rank + 1);
-			if (e->effectItem.duration > 0) {
-				n.effectItem.duration = static_cast<std::uint32_t>((std::max)(1L, std::lround(e->effectItem.duration * k)));
-			}
-			n.cost = e->cost * k;
+			Fx x;
+			x.effect = e->baseEffect->GetFormID();
+			x.magnitude = static_cast<float>(e->effectItem.magnitude * k);
+			x.area = e->effectItem.area;
+			x.duration = e->effectItem.duration > 0 ? static_cast<std::uint32_t>((std::max)(1L, std::lround(e->effectItem.duration * k))) : 0;
+			x.cost = static_cast<float>(e->cost * k);
+			want.fx.push_back(x);
 		}
-		if (effects.empty()) {
+		if (want.fx.empty()) {
 			return plain;
 		}
-		// The game's own potion and poison makers (BGSCreatedObjectManager::AddPotion / AddPoison). They hand back the
-		// potion in a smart pointer holding one reference of the created-object manager's; it's held here as a plain
-		// pointer and given back (DecrementRef) once the potion is in the pack, which holds its own.
-		struct Held
-		{
-			RE::AlchemyItem* p = nullptr;
-		};
-		using AddFn = RE::AlchemyItem* (*)(RE::BGSCreatedObjectManager*, Held&, RE::BSTArray<RE::Effect>&);
-		static REL::Relocation<AddFn> addPotion{ RELOCATION_ID(35265, 36167) };
-		static REL::Relocation<AddFn> addPoison{ RELOCATION_ID(35266, 36168) };
-		Held             held;
-		RE::AlchemyItem* made = nullptr;
-		if (plain->IsPoison()) {
-			made = addPoison(mgr, held, effects);
-		} else {
-			addPotion(mgr, held, effects);
-		}
-		if (held.p) {
-			made = held.p;
-		}
-		if (!made || made == plain) {
-			if (held.p) {
-				mgr->DecrementRef(held.p);
-			}
-			spdlog::warn("Couldn't make the hand-brewed {}: the game's own is kept", a_brew.name);
-			return plain;
-		}
-		a_name = Named(rank, a_brew.name);
-		made->fullName = a_name.c_str();
+		// the same one made before (same rank, same effects within a hair), or the next empty potion
+		int slot = -1;
 		{
 			std::lock_guard lk(g_mtx);
-			g_ours[made->GetFormID()] = { static_cast<std::uint8_t>(rank), a_brew.name };
+			auto same = [&](const Slot& a_s) {
+				if (!a_s.used || a_s.rank != want.rank || a_s.poison != want.poison || a_s.fx.size() != want.fx.size() || a_s.base != want.base) {
+					return false;
+				}
+				for (std::size_t i = 0; i < a_s.fx.size(); ++i) {
+					const auto &x = a_s.fx[i], &y = want.fx[i];
+					if (x.effect != y.effect || x.area != y.area || x.duration != y.duration || std::abs(x.magnitude - y.magnitude) > 0.01f) {
+						return false;
+					}
+				}
+				return true;
+			};
+			for (int i = 0; i < EspIds::kPotionSlots && slot < 0; ++i) {
+				if (same(g_slots[i])) {
+					slot = i;
+				}
+			}
+			if (slot < 0) {
+				for (int i = 0; i < EspIds::kPotionSlots && slot < 0; ++i) {
+					if (!g_slots[i].used) {
+						slot = i;
+						g_slots[i] = std::move(want);
+						if (!Bind(i)) {
+							g_slots[i] = Slot{};
+							slot = -1;
+							break;
+						}
+					}
+				}
+			}
 		}
+		auto* made = slot >= 0 ? SlotForm(slot) : nullptr;
+		if (!made) {
+			spdlog::warn("Couldn't make the hand-brewed {} (is Hearthbrew.esp enabled? all {} potions used?): the game's own is kept", a_brew.name, EspIds::kPotionSlots);
+			return plain;
+		}
+		a_name = made->GetName() ? made->GetName() : a_brew.name;
 		pc->RemoveItem(plain, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
 		pc->AddObjectToContainer(made, nullptr, 1, nullptr);
-		if (held.p) {
-			mgr->DecrementRef(held.p);
-		}
-		spdlog::info("Gave {} ({:08X}): {} {:+.0f}%, worth {}", a_name, made->GetFormID(), hb::RankName(a_rank), b * 100.0, made->GetGoldValue());
+		spdlog::info("Gave {} (potion {:03}, {:08X}): {} {:+.0f}%, worth {}", a_name, slot, made->GetFormID(), hb::RankName(a_rank), b * 100.0, made->GetGoldValue());
 		return made;
 	}
 
 	void Save(SKSE::SerializationInterface* a_intfc)
 	{
 		std::lock_guard lk(g_mtx);
-		if (!a_intfc->OpenRecord('HBPT', 1)) {
+		if (!a_intfc->OpenRecord('HBPS', 1)) {
 			return;
 		}
-		const auto n = static_cast<std::uint32_t>(g_ours.size());
+		std::uint32_t n = 0;
+		for (const auto& sl : g_slots) {
+			n += sl.used;
+		}
 		a_intfc->WriteRecordData(n);
-		for (const auto& [id, o] : g_ours) {
-			a_intfc->WriteRecordData(id);
-			a_intfc->WriteRecordData(o.rank);
-			const auto len = static_cast<std::uint16_t>((std::min)(o.base.size(), std::size_t{ 512 }));
+		auto str = [&](const std::string& a_s) {
+			const auto len = static_cast<std::uint16_t>((std::min)(a_s.size(), std::size_t{ 1024 }));
 			a_intfc->WriteRecordData(len);
-			a_intfc->WriteRecordData(o.base.data(), len);
+			if (len) {
+				a_intfc->WriteRecordData(a_s.data(), len);
+			}
+		};
+		for (int i = 0; i < EspIds::kPotionSlots; ++i) {
+			const auto& sl = g_slots[i];
+			if (!sl.used) {
+				continue;
+			}
+			const auto idx = static_cast<std::uint16_t>(i);
+			const std::uint8_t poison = sl.poison ? 1 : 0;
+			a_intfc->WriteRecordData(idx);
+			a_intfc->WriteRecordData(sl.rank);
+			a_intfc->WriteRecordData(poison);
+			str(sl.base);
+			str(sl.model);
+			a_intfc->WriteRecordData(sl.weight);
+			a_intfc->WriteRecordData(sl.value);
+			a_intfc->WriteRecordData(sl.flags);
+			a_intfc->WriteRecordData(sl.sound);
+			const auto nfx = static_cast<std::uint8_t>((std::min)(sl.fx.size(), std::size_t{ 16 }));
+			a_intfc->WriteRecordData(nfx);
+			for (std::uint8_t j = 0; j < nfx; ++j) {
+				const auto& x = sl.fx[j];
+				a_intfc->WriteRecordData(x.effect);
+				a_intfc->WriteRecordData(x.magnitude);
+				a_intfc->WriteRecordData(x.area);
+				a_intfc->WriteRecordData(x.duration);
+				a_intfc->WriteRecordData(x.cost);
+			}
 		}
 	}
 
 	void Load(SKSE::SerializationInterface* a_intfc)
 	{
+		Revert();
 		std::lock_guard lk(g_mtx);
-		g_ours.clear();
 		std::uint32_t type = 0, version = 0, length = 0;
 		while (a_intfc->GetNextRecordInfo(type, version, length)) {
-			if (type != 'HBPT') {
+			if (type != 'HBPS') {
 				continue;
 			}
+			auto str = [&]() {
+				std::uint16_t len = 0;
+				a_intfc->ReadRecordData(len);
+				std::string out(len, '\0');
+				if (len) {
+					a_intfc->ReadRecordData(out.data(), len);
+				}
+				return out;
+			};
 			std::uint32_t n = 0;
 			a_intfc->ReadRecordData(n);
+			int bound = 0;
 			for (std::uint32_t i = 0; i < n; ++i) {
-				RE::FormID   id = 0, fixed = 0;
-				std::uint8_t rank = 0;
-				std::uint16_t len = 0;
-				a_intfc->ReadRecordData(id);
-				a_intfc->ReadRecordData(rank);
-				a_intfc->ReadRecordData(len);
-				std::string base(len, '\0');
-				if (len) {
-					a_intfc->ReadRecordData(base.data(), len);
+				std::uint16_t idx = 0;
+				Slot          sl;
+				std::uint8_t  poison = 0;
+				a_intfc->ReadRecordData(idx);
+				a_intfc->ReadRecordData(sl.rank);
+				a_intfc->ReadRecordData(poison);
+				sl.poison = poison != 0;
+				sl.base = str();
+				sl.model = str();
+				a_intfc->ReadRecordData(sl.weight);
+				a_intfc->ReadRecordData(sl.value);
+				a_intfc->ReadRecordData(sl.flags);
+				RE::FormID sound = 0;
+				a_intfc->ReadRecordData(sound);
+				if (sound && !a_intfc->ResolveFormID(sound, sl.sound)) {
+					sl.sound = 0;
 				}
-				if (!a_intfc->ResolveFormID(id, fixed)) {
+				std::uint8_t nfx = 0;
+				a_intfc->ReadRecordData(nfx);
+				for (std::uint8_t j = 0; j < nfx; ++j) {
+					Fx         x;
+					RE::FormID id = 0;
+					a_intfc->ReadRecordData(id);
+					a_intfc->ReadRecordData(x.magnitude);
+					a_intfc->ReadRecordData(x.area);
+					a_intfc->ReadRecordData(x.duration);
+					a_intfc->ReadRecordData(x.cost);
+					if (a_intfc->ResolveFormID(id, x.effect)) {
+						sl.fx.push_back(x);
+					}
+				}
+				if (idx >= EspIds::kPotionSlots) {
 					continue;
 				}
-				auto* p = RE::TESForm::LookupByID<RE::AlchemyItem>(fixed);
-				if (!p) {
-					continue;  // (gone: drunk, sold, dropped)
-				}
-				const auto name = Named(rank, base);
-				p->fullName = name.c_str();
-				g_ours[fixed] = { rank, base };
+				g_slots[idx] = std::move(sl);
+				g_slots[idx].used = true;
+				bound += Bind(idx) ? 1 : 0;
 			}
+			spdlog::info("Hand-brewed potions in this save: {}", bound);
 		}
-		spdlog::info("Hand-brewed potions in this save: {}", g_ours.size());
 	}
 
 	void Revert()
 	{
 		std::lock_guard lk(g_mtx);
-		g_ours.clear();
+		for (int i = 0; i < EspIds::kPotionSlots; ++i) {
+			auto& sl = g_slots[i];
+			if (!sl.used) {
+				continue;
+			}
+			if (auto* f = SlotForm(i)) {
+				f->fullName = "Hearthbrew Potion";
+				f->effects.clear();
+				if (!sl.keywords.empty()) {
+					f->RemoveKeywords(sl.keywords);
+				}
+			}
+			for (auto* e : sl.ours) {
+				delete e;
+			}
+			sl = Slot{};
+		}
 		g_waiting = nullptr;
 		g_used.clear();
 	}

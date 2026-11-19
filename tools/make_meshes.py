@@ -623,7 +623,7 @@ def lab():
     vh = L["kVialH"]
     vial.lathe([(0.0, 0.0), (1.0, 0.0), (1.15, 0.3), (1.15, vh * 0.62), (0.5, vh * 0.8), (0.42, vh - 0.2), (0.55, vh), (0.0, vh)], 28)
     cork.cylinder((0, 0, vh - 0.5), (0, 0, vh + 0.45), 0.44, 12)
-    nif("Vial", [("Glass", vial, "glass", GLASS_S), ("Cork", cork, "cork", MATTE_S)])
+    nif("Vial", [("Glass", vial, "glass", GLASS_S)])  # (open: its cork lies by it till it's stoppered)
     nif("Cork", [("Cork", cork, "cork", MATTE_S)])
     # a cork on its own (its base at the origin), lying on the bench by the vial till it's needed
     loose = Mesh()

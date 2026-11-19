@@ -1,7 +1,7 @@
 Hearthbrew - brew potions by hand in Skyrim SE, AE and GOG
 ==========================================================
 
-Needs: SKSE64, Address Library for SKSE Plugins. Optional: SKSE Menu Framework (in-game settings).
+Needs: SKSE64, Address Library for SKSE Plugins. Enable Hearthbrew.esp (a light plugin). Optional: SKSE Menu Framework (in-game settings).
 
 Brew a potion at an alchemy lab as always. Then:
   - Quick Brew: the game's own potion, as it is.
