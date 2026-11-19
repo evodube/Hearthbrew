@@ -185,6 +185,7 @@ namespace Brew
 			// water in the flask (and the bulb); the distillate in the retort; the coals' glow in the burner. Our plinth
 			// under it, the flask's stopper, the burner's air vent
 			Scene::Id app = -1, appWater = -1, appDrip = -1, appGlow = -1, plinth = -1, stopper = -1, damper = -1;
+			Scene::Id glassTeal = -1, glassGreen = -1, crate = -1;  // (our fine glass in the game's coarse glass's place)
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
 					  slop = -1, vial = -1, vialCollar = -1, vialLiquid = -1, cork = -1, result = -1;
 			// The vial as the very potion being brewed: its own mesh (whatever mod replaced it), twice - the empty
@@ -355,7 +356,13 @@ namespace Brew
 		Vec3   PanAt() { return { L::kBurnerX, L::kBurnerY, PanZ() }; }
 		Vec3   CoalTopAt() { return PanAt() + Vec3{ 0, 0, L::kCoalZ }; }
 		// the burner's air vent: a brass slide on the front of its pot, moved along it (open: more heat)
-		Vec3   HandleAt() { return { L::kBurnerX - 0.9 + 1.8 * g_brazier.Height(), L::kBurnerY - 3.15, L::kDamperZ }; }
+		// (on the pot's front right, clear of the grate the bellows blow into: slid round it)
+		constexpr double kDamperA = 0.6435;  // its turn about the burner: facing (0.6, -0.8)
+		Vec3   HandleAt()
+		{
+			const double sl = -0.9 + 1.8 * g_brazier.Height();
+			return { L::kBurnerX + 0.6 * 3.05 + 0.8 * sl, L::kBurnerY - 0.8 * 3.05 + 0.6 * sl, L::kDamperZ };
+		}
 		Vec3   CoalsAt() { return { L::kCoalsX, L::kCoalsY, 0.0 }; }
 		Vec3   CandleAt() { return { L::kCandleX, L::kCandleY, 0.0 }; }
 		Vec3   CandleFlameAt();
@@ -366,7 +373,7 @@ namespace Brew
 			return { 0.0, 0.0, m.find("silvercandlestick") != std::string::npos ? L::kCandleStickH : L::kCandleH };
 		}
 		std::vector<Vec3> CandleFlames();  // every wick's flame (ours has two candles)
-		Vec3   BellowsAt() { return { L::kBellowsX, L::kBellowsY, 0.0 }; }
+		Vec3   BellowsAt() { return { L::kBellowsX, L::kBellowsY, L::kBellowsZ }; }
 		double BellowsYaw() { return std::atan2(L::kBurnerY - L::kBellowsY, L::kBurnerX - L::kBellowsX); }
 		Vec3   BellowsBodyAt() { return BellowsAt() + RotZ(BellowsYaw()).Rotate(Vec3{ -3.6, 0, 0.5 }); }
 		Vec3   TaperRestTip() { return { L::kTaperX + 4.8, L::kTaperY + 1.4, 0.15 }; }
@@ -1072,7 +1079,7 @@ namespace Brew
 				Scene::Place(P.paster, PasterAt(), RotZ(0.6), static_cast<float>(L::kPasteK));
 				for (auto id : { P.paster, P.masher }) {
 					auto& pl = Scene::LookOf(id);
-					pl.tint[0] = 0.8f, pl.tint[1] = 0.74f, pl.tint[2] = 0.66f;  // (a warmer, darker stone than the other)
+					pl.tint[0] = 0.62f, pl.tint[1] = 0.5f, pl.tint[2] = 0.42f;  // (a darker, redder stone: the paste mortar)
 				}
 			}
 			// the dishes along the front
@@ -1146,7 +1153,19 @@ namespace Brew
 					}
 					return id;
 				};
-				P.app = part({ "outerglass01", "innerglass01", "hose01", "dish01", "frame01", "frame02", "burner01:10" });
+				P.app = part({ "hose01", "dish01", "frame01", "frame02", "burner01:10" });
+				// its glass: ours, smooth and clear, made over the game's to stand where it stands
+				for (auto* id : { &P.glassTeal, &P.glassGreen }) {
+					*id = Ours(id == &P.glassTeal ? "GlassTeal" : "GlassGreen");
+					Scene::Place(*id, at, {}, sc);
+					auto& gl = Scene::LookOf(*id);
+					gl.alpha = 0.3f;
+					const bool teal = id == &P.glassTeal;
+					gl.lift[0] = teal ? 0.3f : 0.32f, gl.lift[1] = teal ? 0.66f : 0.6f, gl.lift[2] = teal ? 0.64f : 0.3f, gl.lift[3] = 0.4f;
+					gl.shadow = false;
+					gl.occludes = false;
+					gl.unshadowed = true;
+				}
 				P.appWater = part({ "liquid01:14" });
 				P.appDrip = part({ "liquid01:15" });
 				P.appGlow = part({ "burner01:23" });
@@ -1162,6 +1181,10 @@ namespace Brew
 				}
 				P.plinth = Ours("Plinth");
 				Scene::Place(P.plinth, {}, {}, 1.0f);
+				// the bellows' crate, on the base under them (their nozzle in the burner's grate)
+				P.crate = Ours("Crate");
+				Scene::Place(P.crate, BellowsBodyAt() - Vec3{ 0, 0, BellowsBodyAt().z - L::kPlinthH }, RotZ(BellowsYaw()), 1.0f);
+				Scene::Stretch(P.crate, 4.2f, 2.6f, static_cast<float>(L::kBellowsZ - L::kPlinthH));
 				P.stopper = Ours("CorkLoose");
 				P.damper = Ours("Damper");
 			}
@@ -2556,7 +2579,16 @@ namespace Brew
 						Apply(P.board, p);
 					}
 				} else {
-					Scene::Place(P.board, base, T, 1.0f);
+					Scene::Place(P.board, base + T.Rotate(Vec3{ 0, 0, L::kBoardH * 0.5 }), T, 1.0f);  // (its middle at its middle)
+					// Hearthcooking's: it wears the game's own table wood, lighter, a patch of it to a face
+					if (Game(Kit::Role::Table)) {
+						if (auto* wood = Scene::Skin(P.table)) {
+							auto& lk = Scene::LookOf(P.board);
+							lk.skin = wood;
+							lk.tint[0] = 1.45f, lk.tint[1] = 1.3f, lk.tint[2] = 1.12f;
+							lk.uv[0] = lk.uv[1] = 0.45f;
+						}
+					}
 				}
 				const double top = BoardTop();
 				// the knife: laid behind the board, or chopping (upright across it, coming down with each stroke)
@@ -3138,7 +3170,7 @@ namespace Brew
 				const Vec3   rest = StopperRest(), seat = MouthAt() + Vec3{ 0, 0, 0.1 };
 				const Vec3   at = rest * (1.0 - k) + seat * k + Vec3{ 0, 0, std::sin(k * kPi) * 3.0 };
 				Scene::Place(P.stopper, at, Quat::Nlerp(RotY(kPi * 0.5) * RotZ(0.4), Quat{}, k), 0.8f);
-				Scene::Place(P.damper, HandleAt(), {}, 1.0f);
+				Scene::Place(P.damper, HandleAt(), RotZ(kDamperA), 1.0f);
 				Scene::Hide(P.appGlow, !g_brazier.Lit() || g_brazier.Glow() < 0.15);
 			}
 			// ---- the vial: under the spout or aside (stood up to the vial's height); its cork lying by
@@ -3475,7 +3507,7 @@ namespace Brew
 				if (r.ground < r.ChopLimit() - 0.04) {
 					return fmt::format("Move the knife over the {} and click to chop it, piece by piece", in.name);
 				}
-				return "Chopped. Drag the board by its handle to the stone mortar beside it and tip it in, to mash to a paste";
+				return "Chopped. Drag the board by its right end to the stone mortar and tip it in, to mash to a paste";
 			}
 			if (g_hold == Hold::Muddle) {
 				return "Press round the bowl: the more you crush them, the more juice";
@@ -3842,7 +3874,7 @@ namespace Brew
 		{
 			static const char* kText[] = {
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
-				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Drag the board by its handle over the stone mortar beside it to tip the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
+				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Drag the board by its right end over the stone mortar to tip the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
 				"Berries and grapes are juiced: drag them into the juicing bowl, crush them with its own pestle, and tip the juice into a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
@@ -4028,7 +4060,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "GlassTeal", "GlassGreen", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 1; k <= 16; ++k) {

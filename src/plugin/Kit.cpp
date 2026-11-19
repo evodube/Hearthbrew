@@ -173,7 +173,7 @@ namespace Kit
 				}
 				return Any(x, { "kitchen", "butcher", "carving" }) ? 10 : In(n, "knife") ? 9 : 7;
 			case Role::Board:
-				return In(x, "cuttingboard") ? 10 : In(x, "breadboard") ? 8 : In(n, "cutting board") ? 9 : 0;
+				return 0;  // (Hearthcooking's: ours, in the table's own wood)
 			default:
 				return 0;
 			}
@@ -275,14 +275,14 @@ namespace Kit
 	{
 		// picks kept by an older Hearthbrew that it now makes differently (the flask is ours, the slop a bowl): let go
 		// once, so they're found again
-		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 8) {
-			for (const char* k : { "Flask", "Slop", "Vial", "Mortar", "Pestle", "Burner" }) {
+		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 9) {
+			for (const char* k : { "Flask", "Slop", "Vial", "Mortar", "Pestle", "Burner", "Board" }) {
 				const std::string_view key = k;
-				if (v < 2 || (v < 3 && key == "Vial") || (v < 4 && (key == "Mortar" || key == "Pestle")) || key == "Burner") {
+				if (v < 2 || (v < 3 && key == "Vial") || (v < 4 && (key == "Mortar" || key == "Pestle")) || key == "Burner" || key == "Board") {
 					::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
 				}
 			}
-			::WritePrivateProfileStringA("Meshes", "Version", "8", kIni);
+			::WritePrivateProfileStringA("Meshes", "Version", "9", kIni);
 		}
 		const auto forms = Gather();
 		g_all.clear();

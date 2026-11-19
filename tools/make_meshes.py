@@ -503,6 +503,20 @@ def brazier_textures():
     rgb[ash] = rgb[ash] * 0.3 + np.array([150, 146, 140]) * 0.7
     save_tex("charcoal", rgb, n, 3.0, 60)
     tex_noise("leather", (256, 256), [(0, (58, 36, 22)), (0.5, (92, 60, 36)), (1, (124, 86, 54))], 73, 2.0, 30, 6, 8)
+    # the distiller's round base: dark cut stone, rings and spokes cut in it (as the game's alchemy table's top)
+    g = np.random.default_rng(76)
+    n = fbm((512, 512), 6, 4, 77)
+    rgb = colorize(n, [(0, (58, 54, 48)), (0.5, (88, 82, 72)), (1, (118, 110, 98))])
+    yy, xx = np.mgrid[0:512, 0:512]
+    rings = np.zeros((512, 512))
+    for v in (0.06, 0.38, 0.72):
+        rings = np.maximum(rings, np.exp(-((yy / 512 - v) / 0.006) ** 2))
+    spokes = np.exp(-((((xx / 512) * 8) % 1 - 0.5) / 0.012) ** 2) * (yy / 512 > 0.38)
+    groove = np.clip(rings + spokes, 0, 1)
+    rgb = rgb * (1 - 0.55 * groove[..., None])
+    pits = g.random((512, 512)) < 0.02
+    rgb[pits] *= 0.6
+    save_tex("slab", rgb, n * 0.7 - groove * 0.6, 3.0, 25)
     tex_noise("clay", (256, 256), [(0, (78, 46, 30)), (0.5, (112, 70, 44)), (1, (140, 92, 60))], 75, 1.8, 15, 6, 8)
     tex_noise("wax", (256, 256), [(0, (214, 200, 168)), (1, (238, 228, 204))], 74, 0.5, 60, 4, 4)
 
@@ -633,21 +647,48 @@ def lab():
             wax.ellipsoid((cx + r * math.cos(a), cy + r * math.sin(a), top - 0.2 - ln * 0.5), 0.12, 0.12, ln * 0.5, 8, 6)
         wick.cylinder((cx, cy, top - 0.25), (cx, cy, top + 0.05), 0.04, 6)
     nif("Burner", [("Stick", stick, "iron", IRON_S), ("Candles", wax, "wax", (0.4, 30)), ("Wick", wick, "soot", MATTE_S)])
-    # the wooden plinth the game's distiller stands on (so a vial fits under the retort's beak): made where it stands, a
-    # step at its front right for the retort's dish and the beak's little stand; and the burner's air vent, a brass slide
-    # with a knob (its middle at the origin, facing -y)
-    ph = L["kPlinthH"]
-    sc, ax, ay = L["kAppScale"], L["kAppX"], L["kAppY"]
-    X = lambda x: ax + x * sc
-    Y = lambda y: ay + y * sc
-    plinth = Mesh()
-    plinth.box(X(-4.5), X(50.5), Y(73.5), Y(124.5), 0.0, ph, uscale=8.0)
-    plinth.box(X(15.0), X(50.5), Y(66.8), Y(73.5), 0.0, ph, uscale=8.0)
-    nif("Plinth", [("Plinth", plinth, "pestlewood", WOOD_S)])
+    # the cutting board (Hearthcooking's: a rounded slab, its middle at the origin, in its board wood) and the knife
+    # (lying along x, its handle at -x, the blade's edge down at z = 0, its spine up)
+    board = Mesh()
+    bw, bd, bh = L["kBoardW"], L["kBoardD"], L["kBoardH"]
+    board.rounded_box(bw, bd, bh, 0.35, 8)
+    nif("Board", [("Board", board, "board", WOOD_S)])
+    knife, haft = Mesh(), Mesh()
+    kl = L["kKnifeLen"]
+    hl = kl * 0.38
+    haft.box(-hl, 0.0, -0.13, 0.13, 0.15, 0.62, uscale=2.0)
+    # the blade: a flat slab tapering to its point, its edge along the bottom
+    n = 12
+    pts = [(kl - hl) * i / n for i in range(n + 1)]
+    for a, b in zip(pts, pts[1:]):
+        ha, hb = 0.85 * (1 - (a / (kl - hl)) ** 2.2), 0.85 * (1 - (b / (kl - hl)) ** 2.2)
+        for y in (-0.03, 0.03):
+            knife.quad([(a, y, 0.0), (b, y, 0.0), (b, y, max(hb, 0.02)), (a, y, max(ha, 0.02))], [(a / kl, 1), (b / kl, 1), (b / kl, 0), (a / kl, 0)])
+        knife.quad([(a, -0.03, ha), (b, -0.03, hb), (b, 0.03, hb), (a, 0.03, ha)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    nif("Knife", [("Blade", knife, "iron", (1.6, 90)), ("Handle", haft, "pestlewood", WOOD_S)])
+
+    # a cut piece's solid: a plain unit box drawn round it; the shader finds the piece inside it exactly (Hearthcooking's)
+    hull = Mesh()
+    hull.box(-0.5, 0.5, -0.5, 0.5, -0.5, 0.5, uscale=1.0)
+    nif("Hull", [("Hull", hull, "powder", (0.4, 30))])
+
+    # the round stone base the game's distiller stands on (so a vial fits under the retort's beak): made where it
+    # stands, its top kPlinthH up, a rounded edge; and a wooden crate (a unit box, its bottom's middle at the origin) the
+    # bellows sit on, their nozzle in the burner's grate
+    ph, bx, by, br = L["kPlinthH"], L["kBaseX"], L["kBaseY"], L["kBaseR"]
+    base = Mesh()
+    base.lathe([(0.0, 0.0), (br - 0.3, 0.0), (br, 0.25), (br, ph - 0.45), (br - 0.12, ph - 0.12), (br - 0.45, ph), (br - 0.9, ph), (0.0, ph)],
+               96, center=(bx, by, 0), urep=1.0, vrep=1.0)
+    nif("Plinth", [("Base", base, "slab", (0.4, 30))])
+    crate = Mesh()
+    crate.box(-0.5, 0.5, -0.5, 0.5, 0.0, 1.0, uscale=None)
+    nif("Crate", [("Crate", crate, "wood", WOOD_S)])
     damper = Mesh()
     damper.box(-0.7, 0.7, -0.08, 0.0, -0.3, 0.3, uscale=1.0)
     damper.cylinder((0, 0, 0), (0, -0.35, 0), 0.16, 10)
     nif("Damper", [("Slide", damper, "brass", BRASS_S)])
+
+    glassware()
 
     # the taper: a long thin spill of waxed straw, lying along x, its end to light at x = 5
     taper = Mesh()
@@ -953,6 +994,67 @@ def lab():
     white = Mesh()
     white.lathe([(0.0, -0.1), (0.9, -0.1), (1.0, 0.0), (0.9, 0.1), (0.5, 0.14), (0.0, 0.15)], 40)
     nif("White", [("White", white, "water", (2.0, 120))])
+
+
+def glassware():
+    """The distiller's glass, smooth and fine (the game's is coarse): made in the game's alchemy workbench mesh's own
+    space, over its own glass (its sizes and places measured from it), to stand in its place. Teal: the flask on the
+    burner and the bulb on its stand; green: the flask under the bulb and the retort with its beak."""
+    def tube(m, a, b, ra, rb, segs=32, n=16):
+        """A tapering glass tube from a to b (open ended)."""
+        d = sub(b, a)
+        ln = math.sqrt(dot(d, d))
+        ax = mul(d, 1 / ln)
+        u = norm(cross(ax, (0, 0, 1) if abs(ax[2]) < 0.9 else (1, 0, 0)))
+        v = cross(ax, u)
+        rows = []
+        for k in range(n + 1):
+            t = k / n
+            c = add(a, mul(d, t))
+            r = ra + (rb - ra) * t
+            row = []
+            for i in range(segs + 1):
+                th = 2 * math.pi * i / segs
+                dv = add(mul(u, math.cos(th)), mul(v, math.sin(th)))
+                row.append(m.v(add(c, mul(dv, r)), (i / segs, t), dv, ax))
+            rows.append(row)
+        for k in range(n):
+            for i in range(segs):
+                p0, p1, p2, p3 = rows[k][i], rows[k][i + 1], rows[k + 1][i + 1], rows[k + 1][i]
+                m.I += [p0, p1, p2, p0, p2, p3]
+
+    def ball(cz, r, bottom=None, top=None, n=44):
+        a0 = -90.0 if bottom is None else -math.degrees(math.acos(min(1.0, bottom / r)))
+        a1 = 90.0 if top is None else math.degrees(math.acos(min(1.0, top / r)))
+        return circle_profile(cz, r, a0, a1, n)
+
+    teal, green = Mesh(), Mesh()
+    # the flask on the burner: a ball, an open mouth on top (poured into, stoppered), its neck down to the bulb
+    c1, r1 = (7.8, 111.85, 106.6), 5.9
+    prof = ball(0.0, r1, top=1.25)
+    prof += [(1.25, prof[-1][1] + 0.9), (1.55, prof[-1][1] + 1.2)]
+    teal.lathe(prof, 64, center=c1)
+    tip = (20.5, 106.7, 98.6)
+    d = norm(sub(tip, c1))
+    tube(teal, add(c1, mul(d, r1 * 0.8)), tip, 1.5, 0.6)
+    # the bulb on its stand: a ball, its neck down into the flask under it
+    c2, r2 = (24.96, 104.88, 96.28), 7.3
+    prof = [(1.05, 79.1 - 96.28)] + ball(0.0, r2, bottom=1.05, n=48)
+    teal.lathe(prof, 64, center=c2)
+    # the flask under the bulb: a round-bellied flask, its neck up round the bulb's
+    prof = [(0.0, 66.0), (5.6, 66.0), (6.6, 66.4), (8.0, 67.8), (8.9, 69.6), (9.1, 70.8), (8.8, 72.2), (7.9, 73.8), (6.2, 75.0), (4.3, 76.0),
+            (3.0, 78.2), (2.55, 80.4), (2.3, 82.6), (2.55, 83.1), (2.25, 83.3)]
+    green.lathe(prof, 64, center=(25.0, 105.0, 0.0))
+    # the retort: a ball on its dish, a short neck on top (the hose's), and its long beak down to the spout
+    c3, r3 = (39.36, 79.6, 76.61), 8.95
+    prof = ball(0.0, r3, top=1.3, n=48)
+    prof += [(1.3, prof[-1][1] + 1.0), (1.45, prof[-1][1] + 1.2)]
+    green.lathe(prof, 64, center=c3)
+    btip = (8.6, 66.9, 69.4)
+    d = norm(sub(btip, c3))
+    tube(green, add(c3, mul(d, r3 * 0.6)), btip, 4.4, 0.75, 40, 24)
+    nif("GlassTeal", [("Glass", teal, "glass", GLASS_S)])
+    nif("GlassGreen", [("Glass", green, "glass", GLASS_S)])
 
 
 if __name__ == "__main__":

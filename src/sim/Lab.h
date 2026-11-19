@@ -60,17 +60,18 @@ namespace hb
 		constexpr double kBoardX = -10.0, kBoardY = -12.6, kBoardW = 11.0, kBoardD = 6.4, kBoardH = 0.45;
 		constexpr double kKnifeX = -10.5, kKnifeY = -8.0, kKnifeLen = 6.4;
 		// the second mortar (the same as the first), where what's chopped is mashed to a paste: beside the board, left
-		constexpr double kPasteX = -20.5, kPasteY = -5.6, kPasteK = 1.0;
+		constexpr double kPasteX = -14.0, kPasteY = 6.2, kPasteK = 1.0;
 
 		// the dishes the powders wait in, along the front
-		constexpr double kDishY = -12.0, kDishX0 = -1.0, kDishStep = 5.6, kDishR = 2.4;
+		constexpr double kDishY = -12.8, kDishX0 = -1.0, kDishStep = 5.6, kDishR = 2.4;
 
 		// The distiller is the game's own (meshes\Furniture\AlchemyWorkbench.nif: its burner, the flask on the burner's
 		// cage, the bulb on its stand, the hose and the retort on its dish), at kAppScale of its size, stood on a wooden
 		// plinth kPlinthH high (so a vial fits under the retort's beak). Its mesh space (x, y, z) is here at
 		// (kAppX, kAppY, kAppZ) + (x, y, z) * kAppScale; the places below are the mesh's, worked out the same way.
-		constexpr double kAppScale = 0.4, kPlinthH = 5.0;
-		constexpr double kAppX = 24.0 - 25.0 * kAppScale, kAppY = 4.0 - 95.0 * kAppScale, kAppZ = kPlinthH - 65.9 * kAppScale;
+		constexpr double kAppScale = 0.38, kPlinthH = 3.2;
+		constexpr double kAppX = 21.0 - 25.0 * kAppScale, kAppY = 3.2 - 95.0 * kAppScale, kAppZ = kPlinthH - 65.9 * kAppScale;
+		constexpr double kBaseX = 21.8, kBaseY = 5.2, kBaseR = 12.8;  // the round stone base it stands on
 		// the burner (its middle, its pot's top where the coals lie inside its cage)
 		constexpr double kBurnerX = kAppX + 7.85 * kAppScale, kBurnerY = kAppY + 111.95 * kAppScale, kFlameZ = kAppZ + 92.0 * kAppScale;
 		constexpr double kPanR = 1.25, kPanLow = kFlameZ - 0.2, kPanHigh = kPanLow, kCoalZ = 0.3;  // (the coals, inside the cage)
@@ -79,7 +80,8 @@ namespace hb
 		constexpr double kPostX = kBurnerX, kPostY = kBurnerY + 5.0;  // (unused)
 		// the charcoal waiting in a dish, the bellows (its nozzle's end, pointing at the burner), the candle and its taper
 		constexpr double kCoalsX = 1.0, kCoalsY = -1.5;
-		constexpr double kBellowsX = 11.6, kBellowsY = 10.0;
+		// (the bellows' nozzle in the burner's grate, the opening in the front of its pot; the bellows on a crate)
+		constexpr double kBellowsX = kAppX + 3.8 * kAppScale, kBellowsY = kAppY + 103.5 * kAppScale, kBellowsZ = kAppZ + 77.0 * kAppScale - 0.3;
 		constexpr double kCandleX = -4.0, kCandleY = -0.5, kCandleH = 4.0;  // (beside the charcoal; ours this high)
 		constexpr double kCandleStickH = 7.5;  // the game's silver candlestick, this high
 		constexpr double kTaperX = -9.3, kTaperY = -5.2;
@@ -98,7 +100,7 @@ namespace hb
 
 		// the vial: under the spout, or standing aside in front
 		constexpr double kVialAsideX = 22.5, kVialAsideY = -11.5;
-		constexpr double kVialH = 5.0;
+		constexpr double kVialH = 3.8;
 	}
 
 	const char* RankName(Rank a_rank);
