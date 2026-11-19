@@ -1349,6 +1349,13 @@ namespace Brew
 									Swaps(in.shellA, in.form);
 									Swaps(in.shellB, in.form);
 								}
+								// drawn the way its whole was on the rack (a spider's egg shows only with its hidden and
+								// effect-shader parts)
+								if (in.relaxed) {
+									Scene::Relax(in.shellA);
+									Scene::Relax(in.shellB);
+								}
+								spdlog::info("Lab: cracked the {} ({}{})", in.name, m, in.relaxed ? ", relaxed" : "");
 							}
 							Audio::Take("egg_", 0.7f, 0.05f);
 						} else {
@@ -1756,7 +1763,7 @@ namespace Brew
 				// a spider's: a milky, greenish goo with a darker heart, in its shell's own texture
 				set3(a_in.yolkCol, 0.62f, 0.66f, 0.48f);
 				set3(a_in.whiteCol, 0.86f, 0.88f, 0.8f);
-				a_in.whiteAlpha = 0.75f;
+				a_in.whiteAlpha = 0.85f;
 				a_in.yolkSize = 0.45f;
 				a_in.eggSkin = true;
 			} else if (a_n.find("chaurus") != std::string::npos) {
@@ -1840,7 +1847,7 @@ namespace Brew
 					Scene::Stretch(in.white, 1.0f, 0.88f, 0.5f);
 					auto& wl = Scene::LookOf(in.white);
 					wl.lift[0] = in.whiteCol[0], wl.lift[1] = in.whiteCol[1], wl.lift[2] = in.whiteCol[2];
-					wl.lift[3] = in.eggSkin ? 0.45f : 0.85f;
+					wl.lift[3] = in.eggSkin ? 0.6f : 0.85f;
 					wl.skin = in.eggSkin ? Scene::Skin(in.shellA >= 0 ? in.shellA : in.whole) : nullptr;
 					wl.alpha = in.whiteAlpha;
 					wl.shadow = false;
