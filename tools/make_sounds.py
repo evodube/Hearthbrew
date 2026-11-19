@@ -7,7 +7,9 @@ All mono, 16-bit, 48 kHz, made here from noise and sine waves. loop_boil.wav (a 
 OpenGameArt, CC0), done.wav and the menu sounds (ui_*) come from Hearthcooking.
   grind_N     the pestle grinding in the stone mortar              pour_N    powder poured from a dish
   plop_N      powder landing in the water                          drip_N    a drop off the spout
-  clink_N     glass or stone set down                              knob_N    the burner's knob turning
+  clink_N     glass or stone set down                              knob_N    the brazier's pawl clicking up its post
+  bellows_N   a pump of the bellows                                coal_N    a lump of charcoal dropped in the pan
+  ignite      the coals catching
   cork        the vial stoppered                                   fizzle    a Failed brew
   squish_N    berries squeezed
   loop_flame / loop_simmer   seamless loops the DLL fades in and out
@@ -177,10 +179,45 @@ def corks():
     write("fizzle", norm(hiss * 0.6 + sag * 0.5, 0.45))
 
 
+def brazier():
+    for i in range(3):
+        # the bellows: a breath of air (a wash rising and falling), and the creak of the boards
+        sec = 0.6
+        n = int(sec * SR)
+        t = np.linspace(0, 1, n)
+        shape = np.sin(np.pi * np.clip(t * 1.4, 0, 1)) ** 1.5
+        air = biquad(noise(sec), "bandpass", 500 + 120 * i, 0.6) * shape
+        creak = chirp(220 + 30 * i, 160, 0.12, 0.05)
+        out = air
+        mixat(out, creak * 0.25, 0.0)
+        write(f"bellows_{i}", norm(out, 0.45))
+    for i in range(3):
+        # a lump of charcoal dropped in the iron pan: a dull knock and a rattle of crumbs
+        sec = 0.3
+        out = np.zeros(int(sec * SR))
+        knock = biquad(noise(0.08), "bandpass", 700 + 150 * i, 1.5) * env(int(0.08 * SR), 0.001, 0.02)
+        mixat(out, knock, 0.0)
+        ring = tone(1900 + 200 * rng.random(), 0.25, 0.06) * 0.15
+        mixat(out, ring, 0.0)
+        for c in range(5):
+            tick = biquad(noise(0.01), "highpass", 2500) * env(int(0.01 * SR), 0.0005, 0.003)
+            mixat(out, tick * 0.3, 0.03 + rng.random() * 0.2)
+        write(f"coal_{i}", norm(out, 0.5))
+    # the coals catching: a soft whump and a crackle
+    sec = 1.4
+    n = int(sec * SR)
+    whump = biquad(noise(sec), "lowpass", 260) * env(n, 0.05, 0.3)
+    out = whump
+    for c in range(30):
+        tick = biquad(noise(0.012), "bandpass", 1500 + 2500 * rng.random(), 2.0) * env(int(0.012 * SR), 0.0005, 0.003)
+        mixat(out, tick * (0.2 + 0.4 * rng.random()), 0.1 + rng.random() * 1.2)
+    write("ignite", norm(out, 0.5))
+
+
 def loops():
     sec = 4.0
     n = int((sec + 0.5) * SR)
-    # the oil lamp's flame: a soft roar with a slow flicker
+    # the coals' fire: a soft roar with a slow flicker
     flick = 0.75 + 0.25 * norm(biquad(rng.standard_normal(n), "lowpass", 3), 1.0)
     x = biquad(noise(sec + 0.5), "lowpass", 420) * flick + 0.15 * biquad(noise(sec + 0.5), "bandpass", 1200, 0.8)
     write("loop_flame", norm(loopify(x, sec), 0.45))
@@ -201,6 +238,7 @@ def main():
     clinks()
     knobs()
     squishes()
+    brazier()
     corks()
     loops()
 

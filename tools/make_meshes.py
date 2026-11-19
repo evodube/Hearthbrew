@@ -489,6 +489,19 @@ def textures():
     tex_noise("soot", (256, 256), [(0, (16, 14, 12)), (1, (52, 46, 40))], 10, 1.0, 10)
     tex_noise("leaf", (256, 256), [(0, (46, 74, 30)), (0.5, (78, 112, 46)), (1, (120, 148, 70))], 12, 2.0, 25, 5, 8)
     tex_noise("cork", (256, 256), [(0, (122, 88, 56)), (1, (184, 146, 104))], 11, 3.0, 10, 6, 16)
+    brazier_textures()
+
+
+def brazier_textures():
+    # charcoal: near black, glinting, with grey ash flecks; leather for the bellows; pale wax for the candle and taper
+    g = np.random.default_rng(71)
+    n = fbm((256, 256), 6, 8, 72)
+    rgb = colorize(n, [(0, (14, 13, 12)), (0.6, (34, 32, 30)), (1, (58, 55, 52))])
+    ash = g.random((256, 256)) < 0.03
+    rgb[ash] = rgb[ash] * 0.3 + np.array([150, 146, 140]) * 0.7
+    save_tex("charcoal", rgb, n, 3.0, 60)
+    tex_noise("leather", (256, 256), [(0, (58, 36, 22)), (0.5, (92, 60, 36)), (1, (124, 86, 54))], 73, 2.0, 30, 6, 8)
+    tex_noise("wax", (256, 256), [(0, (214, 200, 168)), (1, (238, 228, 204))], 74, 0.5, 60, 4, 4)
 
 
 # =================================================================== the lab
@@ -579,25 +592,96 @@ def lab():
     slop.lathe([(0.0, 0.0), (sr * 0.7, 0.0), (sr * 0.95, 0.8), (sr, 2.2), (sr - 0.3, 2.2), (sr * 0.88, 0.9), (sr * 0.6, 0.3), (0.0, 0.28)], 40, urep=2.0)
     nif("Slop", [("Slop", slop, "wood", WOOD_S)])
 
-    # the burner: a brass oil lamp, its wick at kFlameZ; and its knob (turned about y by the DLL)
-    lamp, wick = Mesh(), Mesh()
-    fz = L["kFlameZ"]
-    lamp.lathe([(0.0, 0.0), (2.6, 0.0), (2.8, 0.35), (2.3, 0.9), (2.7, fz * 0.5), (2.2, fz * 0.75), (0.9, fz * 0.88), (0.6, fz - 0.25), (0.0, fz - 0.25)], 40, urep=2.0)
-    wick.cylinder((0, 0, fz - 0.4), (0, 0, fz), 0.18, 8)
-    # the knob's spindle, from the lamp out to the front, where the knob sits
-    ky = L["kKnobY"] - L["kBurnerY"]
-    lamp.cylinder((0, -2.0, L["kKnobZ"]), (0, ky + 0.4, L["kKnobZ"]), 0.22, 10)
-    nif("Burner", [("Lamp", lamp, "brass", BRASS_S), ("Wick", wick, "soot", MATTE_S)])
-    knob = Mesh()
-    knob.cylinder((0, 0.2, 0), (0, -0.7, 0), 0.75, 18)
-    knob.box(-0.12, 0.12, -0.9, -0.6, 0.2, 0.85)  # the pointer, upright when off
-    nif("Knob", [("Knob", knob, "brass", BRASS_S)])
-    # a little post the knob turns on, for when the burner is the game's own lamp (its base at the origin)
+    # the candle (when the game has no candle or oil lamp to set out): wax on an iron saucer, its wick at kCandleH
+    candle, wick = Mesh(), Mesh()
+    ch = L["kCandleH"]
+    candle.lathe([(0.0, 0.0), (1.2, 0.0), (1.25, 0.25), (1.05, 0.3), (0.0, 0.28)], 32, urep=2.0)
+    wax = Mesh()
+    wax.lathe([(0.0, 0.28), (0.48, 0.28), (0.5, ch - 0.45), (0.42, ch - 0.3), (0.12, ch - 0.25), (0.0, ch - 0.3)], 24, urep=1.0)
+    wick.cylinder((0, 0, ch - 0.4), (0, 0, ch), 0.06, 6)
+    nif("Burner", [("Saucer", candle, "iron", IRON_S), ("Candle", wax, "wax", (0.3, 30)), ("Wick", wick, "soot", MATTE_S)])
+    # the taper: a long thin spill of waxed straw, lying along x, its end to light at x = 5
+    taper = Mesh()
+    taper.cylinder((0, 0, 0), (5.0, 0, 0), 0.1, 8, urep=4.0)
+    nif("Taper", [("Taper", taper, "wax", (0.3, 30))])
+
+    # the brazier: an iron pan of coals (its bottom's middle at the origin) on an arm back to the notched post it rides
+    # up and down (the post at +y, kPostY - kBurnerY away), and a handle at the front to wind it by
+    pan = Mesh()
+    pr = L["kPanR"]
+    pan.lathe([(0.0, 0.0), (pr * 0.75, 0.0), (pr * 0.95, 0.45), (pr, 1.0), (pr - 0.14, 1.0), (pr * 0.82, 0.45), (pr * 0.62, 0.14), (0.0, 0.14)], 40, urep=2.0)
+    py = L["kPostY"] - L["kBurnerY"]
+    pan.box(-0.18, 0.18, pr - 0.1, py - 0.42, 0.55, 0.85, uscale=2.0)  # the arm
+    for x0, x1, y0, y1 in ((-0.42, -0.26, py - 0.42, py + 0.42), (0.26, 0.42, py - 0.42, py + 0.42),
+                           (-0.42, 0.42, py - 0.42, py - 0.26), (-0.42, 0.42, py + 0.26, py + 0.42)):
+        pan.box(x0, x1, y0, y1, 0.35, 1.05, uscale=2.0)  # the sleeve round the post
+    pan.box(-0.12, 0.12, py - 0.42, py - 0.2, 0.62, 0.78, uscale=2.0)  # its pawl in the notch
+    # the handle, at the front on the left (between the stand's legs: at kHandleDeg round from +x)
+    ha = math.radians(L["kHandleDeg"])
+    d, pp = (math.cos(ha), math.sin(ha)), (-math.sin(ha), math.cos(ha))
+    def at(r, side, z):
+        return (d[0] * r + pp[0] * side, d[1] * r + pp[1] * side, z)
+    pan.cylinder(at(pr - 0.05, -0.6, 0.85), at(pr + 1.1, -0.6, 0.95), 0.1, 8)
+    pan.cylinder(at(pr - 0.05, 0.6, 0.85), at(pr + 1.1, 0.6, 0.95), 0.1, 8)
+    pan.cylinder(at(pr + 1.1, -0.7, 0.95), at(pr + 1.1, 0.7, 0.95), 0.14, 10)
+    nif("Brazier", [("Pan", pan, "iron", IRON_S)])
     post = Mesh()
-    post.box(-0.5, 0.5, -0.5, 0.5, 0.0, 0.25, uscale=2.0)
-    post.cylinder((0, 0, 0.25), (0, 0, L["kKnobZ"]), 0.22, 10)
-    post.cylinder((0, 0, L["kKnobZ"]), (0, 0.25, L["kKnobZ"]), 0.22, 10)
-    nif("KnobPost", [("Post", post, "brass", BRASS_S)])
+    top = L["kPanHigh"] + 1.6
+    post.box(-1.1, 1.1, -1.1, 1.1, 0.0, 0.3, uscale=2.0)
+    post.box(-0.2, 0.2, -0.2, 0.2, 0.3, top, uscale=2.0)
+    post.box(-0.32, 0.32, -0.32, 0.32, top, top + 0.25, uscale=2.0)
+    for k in range(8):  # the notches the pawl drops into (one per Brazier::kNotches)
+        z = L["kPanLow"] + 0.7 + (L["kPanHigh"] - L["kPanLow"]) * k / 7
+        post.box(-0.2, 0.2, -0.32, -0.2, z - 0.06, z + 0.04, uscale=2.0)
+    nif("BrazierPost", [("Post", post, "iron", IRON_S)])
+    # a lump of charcoal (its bottom's middle at the origin), when the game has no charcoal of its own
+    lump = Mesh()
+    lump.ellipsoid((0, 0, 0.3), 0.55, 0.42, 0.32, 12, 8, noise=0.35, seed=81, flatten_bottom=0.28)
+    nif("Coal", [("Coal", lump, "charcoal", (0.6, 40))])
+
+    # the bellows, in three parts, pointing along +x (its nozzle's end at the origin): the lower board and the nozzle,
+    # the upper board (its origin at the hinge, rotated open by the DLL) and the leather between (stretched up)
+    def board(m, x0, x1, z0, z1, wb, wf):
+        """A board tapering from wb (half-width, back at x0) to wf (front at x1): a slab, top and bottom and sides."""
+        n = 10
+        pts = [(x0 + (x1 - x0) * i / n, wb + (wf - wb) * (i / n) ** 0.8) for i in range(n + 1)]
+        outline = [(x, -w) for x, w in pts] + [(x, w) for x, w in reversed(pts)]
+        for z, up in ((z1, True), (z0, False)):
+            cx = (x0 + x1) / 2
+            c = m.v((cx, 0, z), (0.5, 0.5), (0, 0, 1 if up else -1), (1, 0, 0))
+            ring = [m.v((x, y, z), ((x - x0) / (x1 - x0), 0.5 + y / (2 * wb)), (0, 0, 1 if up else -1), (1, 0, 0)) for x, y in outline]
+            for i in range(len(ring)):
+                a, b = ring[i], ring[(i + 1) % len(ring)]
+                m.I += [c, b, a] if up else [c, a, b]
+        for i in range(len(outline)):
+            (xa, ya), (xb, yb) = outline[i], outline[(i + 1) % len(outline)]
+            m.quad([(xa, ya, z0), (xa, ya, z1), (xb, yb, z1), (xb, yb, z0)], [(0, 0), (0, 1), (1, 1), (1, 0)])
+
+    hx = -1.0  # the hinge
+    low = Mesh()
+    board(low, -6.0, hx, 0.0, 0.18, 1.3, 0.5)
+    low.box(-7.3, -6.0, -0.17, 0.17, 0.02, 0.16, uscale=2.0)  # its handle
+    nozzle = Mesh()
+    nozzle.cylinder((hx - 0.3, 0, 0.3), (0, 0, 0.3), 0.2, 12)
+    nif("BellowsBase", [("Board", low, "pestlewood", WOOD_S), ("Nozzle", nozzle, "brass", BRASS_S)])
+    up = Mesh()
+    board(up, -6.0 - hx, 0.0, 0.0, 0.18, 1.3, 0.5)
+    up.box(-7.3 - hx, -6.0 - hx, -0.17, 0.17, 0.02, 0.16, uscale=2.0)
+    nif("BellowsTop", [("Board", up, "pestlewood", WOOD_S)])
+    # the leather: a wall round the boards' edge, nothing at the hinge, unit high at the back (x = -5 from the hinge)
+    lea = Mesh()
+    n = 10
+    pts = [(-5.0 + 5.0 * i / n, 1.2 + (0.4 - 1.2) * (i / n) ** 0.8) for i in range(n + 1)]
+    outline = [(x, -w) for x, w in pts] + [(x, w) for x, w in reversed(pts)]
+    for i in range(len(outline)):
+        (xa, ya), (xb, yb) = outline[i], outline[(i + 1) % len(outline)]
+        ha, hb = -xa / 5.0, -xb / 5.0
+        # pleated: tucked in a little halfway up
+        m0 = lea
+        mid = 0.82
+        m0.quad([(xa, ya, 0), (xb, yb, 0), (xb, yb * mid, hb * 0.5), (xa, ya * mid, ha * 0.5)], [(0, 0), (1, 0), (1, 0.5), (0, 0.5)])
+        m0.quad([(xa, ya * mid, ha * 0.5), (xb, yb * mid, hb * 0.5), (xb, yb, hb), (xa, ya, ha)], [(0, 0.5), (1, 0.5), (1, 1), (0, 1)])
+    nif("BellowsLeather", [("Leather", lea, "leather", (0.3, 20))])
 
     # the stand the flask sits on, over the flame (made where it stands)
     stand = Mesh()

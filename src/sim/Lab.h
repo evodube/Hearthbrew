@@ -58,9 +58,17 @@ namespace hb
 		// the dishes the powders wait in, along the front
 		constexpr double kDishY = -12.0, kDishX0 = -5.0, kDishStep = 5.6, kDishR = 2.4;
 
-		// the burner, its knob, the stand over it and the flask on the stand
+		// the brazier under the flask: its pan of coals rides up and down a notched post behind it (kPanLow .. kPanHigh:
+		// the pan's bottom), the coals' surface kCoalZ above the pan's bottom
 		constexpr double kBurnerX = 8.0, kBurnerY = 6.0, kFlameZ = 4.2;
-		constexpr double kKnobX = kBurnerX, kKnobY = kBurnerY - 3.6, kKnobZ = 1.3;
+		constexpr double kPanR = 2.1, kPanLow = 0.3, kPanHigh = 3.0, kCoalZ = 0.7;
+		constexpr double kHandleDeg = 208.0;  // the pan's handle: round from +x, between the stand's legs
+		constexpr double kPostX = kBurnerX, kPostY = kBurnerY + 5.0;
+		// the charcoal waiting in a dish, the bellows (its nozzle's end, pointing at the pan), the candle and its taper
+		constexpr double kCoalsX = 1.0, kCoalsY = -1.5;
+		constexpr double kBellowsX = 10.2, kBellowsY = 2.6;
+		constexpr double kCandleX = 29.0, kCandleY = -1.0, kCandleH = 4.0;
+		constexpr double kTaperX = 24.0, kTaperY = -3.8;
 		constexpr double kFlaskX = kBurnerX, kFlaskY = kBurnerY, kFlaskZ = 6.0;  // its bottom, on the stand
 		constexpr double kBulbR = 4.0, kBulbZ = kFlaskZ + 4.0;                   // the round bulb's middle
 		constexpr double kNeckR = 1.1, kNeckTop = kFlaskZ + 10.5;
@@ -133,7 +141,39 @@ namespace hb
 		const char* GrindVerdict() const;
 	};
 
-	// ------------------------------------------------------------------ the burner
+	// ------------------------------------------------------------------ the brazier
+	// Charcoal in an iron pan under the flask. Lumps go in cold and catch from the ones burning (a few seconds each,
+	// quicker with air); burning ones slowly burn away. The bellows blow air in: the coals flare, then settle. How
+	// much of the coals' heat reaches the flask goes by how high the pan is wound up its post.
+	class Brazier
+	{
+	public:
+		static constexpr int kMaxCoals = 6;
+		static constexpr int kNotches = 8;  // the post's notches: 0 at the bottom .. kNotches - 1 right under the flask
+
+		bool   AddCoal();  // false: the pan's full
+		bool   Light();    // false: nothing in it to light
+		void   Pump();     // a breath of the bellows
+		void   SetNotch(int a_notch);
+		int    Notch() const { return _notch; }
+		double Height() const { return _height; }  // 0 .. 1, eased toward the notch
+		void   Step(double a_dt);
+
+		bool   Lit() const { return _lit; }
+		int    Coals() const;                       // lumps in the pan
+		double Burning() const { return _burning; } // coals' worth alight
+		double Fresh() const { return _fresh; }     // coals' worth not yet caught
+		double Glow() const { return _glow; }       // 0 .. ~1.4
+		double Air() const { return _air; }         // 0 .. 1, the last pumps
+		double Flame() const;                       // the heat reaching the flask: 0 .. ~1.2 (as the burner's flame)
+
+	private:
+		double _fresh = 0.0, _burning = 0.0, _glow = 0.0, _air = 0.0, _height = 0.5;
+		int    _notch = 4;
+		bool   _lit = false;
+	};
+
+	// ------------------------------------------------------------------ the burner (the tests' plain heat source)
 	// An oil lamp under the flask with a knob for its wick: the flame follows the knob in a second or two, the flask
 	// follows the flame slowly.
 	class Burner

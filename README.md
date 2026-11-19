@@ -20,10 +20,10 @@ effects it has. Every ingredient and effect in your game is used as it is, the g
 | Grind | Drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste. Drag the mortar over a dish to tip it out. | The powder in the mortar |
 | (or juice) | Berries and grapes are juiced: drag them into the juicing bowl (front left, with a pestle of its own), crush them with it (the more you crush, the more juice), then drag the bowl by its rim over a dish to tip the juice in. | The berries crushed flat in their juice |
 | (or not) | Eggs, oils, blood, venom, ichor, ectoplasm, fat, honey, jelly and sap need no grinding: drag them straight onto a dish, cracked or poured. Dusts, salts and bone meal are powders already: straight onto a dish too. Only what's ground is judged on its grind. | |
-| Heat | Drag the burner's knob up to bring the flask of water to a simmer, and keep it there. | The bubbles and the steam |
+| Heat | Drag lumps of charcoal from their dish into the brazier's pan under the flask and light them: cast a fire spell you know at them (Flames, Firebolt ..., for its magicka), or hold the taper's end in the candle's flame and then over the coals. Wind the pan up its notched post toward the flask for more heat, down for less; pump the bellows for a quick flare. The coals take a few seconds to catch and slowly burn down, so add more as it goes. Bring the water to a simmer and keep it there. | The bubbles and the steam, the coals' glow |
 | Measure and add | Carry each dish over the flask's neck to pour a dose (about two thirds of the dish), hardest first, each once the last has gone into the water. Not into cold water. | The colour swirling into the water |
 | Steep | Keep it at a simmer while it steeps. | The colour deepening |
-| Distil | Click the alembic's head to seat it on the neck, and turn the flame up. The first drops off the spout are cloudy (the heads), then it runs clear (the heart), then cloudy again (the tails). Slide the vial under for the clear heart only. Too much flame muddies it. | The drops at the spout |
+| Distil | Click the alembic's head to seat it on the neck, and bring up the heat. The first drops off the spout are cloudy (the heads), then it runs clear (the heart), then cloudy again (the tails). Slide the vial under for the clear heart only. Too much heat muddies it. | The drops at the spout |
 | Stopper | Stopper the vial. | |
 
 A heat gauge stands beside the flask (cold, simmer, distil, too hot; `TempMeter = 0` in the INI to read it from the
@@ -55,7 +55,7 @@ stay what they are across saves.
 ## The lab's things
 
 The lab uses the game's own meshes wherever your load order has them: the table, wooden bowls for the dishes and the
-slop dish under the spout, an oil lamp (or a candle) for the burner; nothing else is set about. The mortar and pestle
+slop dish under the spout, a candle (or an oil lamp) to light the taper at, the game's charcoal for the coals; nothing else is set about. The mortar and pestle
 are Hearthbrew's own (granite and turned wood: the game's are one mesh, its pestle part of the bowl), as is the cork.
 The vial is the brewed potion's own bottle, by the mesh your load order gives it (so a potion replacer's bottle is the
 one you fill, and the one you get): empty glass above the level, the potion itself below it. A part of it named for
@@ -64,12 +64,12 @@ other mesh carrying the ingredient's name is tried (an item's, a static's, the p
 shows is kept in `[Ingredients]` in the INI (a stand-in only if none does); one that comes in a bowl of its own (bone
 meal) is set out as its own dish. They're found when the game starts, by item name
 and mesh file name, and fitted into the space the lab gives each one. Anything not found uses Hearthbrew's own mesh
-(the burner's knob, the stand, the round glass flask and the alembic). `Hearthbrew.log` lists what was
+(the brazier, its post and the bellows, the taper, the stand, the round glass flask and the alembic). `Hearthbrew.log` lists what was
 picked and what else could have been; `[Meshes]` in the INI sets any of them by hand.
 
 ## How it's built
 
-- `src/sim/Lab` - the rules, plain C++ with no game code: the grind, the burner and the flask's heat, the powders going
+- `src/sim/Lab` - the rules, plain C++ with no game code: the grind, the brazier and the flask's heat, the powders going
   into the water, the steep, the alembic, the distillate's heads, heart and tails, and the rank. Tested by
   `tests/lab_test.cpp`, which plays careful and careless alchemists by script.
 - `src/plugin` - the SKSE plugin. `Brew` runs the lab and its interface, `Potions` watches the alchemy lab and makes the

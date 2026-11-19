@@ -1,5 +1,7 @@
 #include "Lab.h"
 
+#include <cmath>
+
 namespace hb
 {
 	namespace
@@ -148,6 +150,63 @@ namespace hb
 
 	// ------------------------------------------------------------------ the burner
 	void Burner::Step(double a_dt) { _flame = Lag(_flame, _wick, 1.2, a_dt); }
+
+	// ------------------------------------------------------------------ the brazier
+	bool Brazier::AddCoal()
+	{
+		if (Coals() >= kMaxCoals) {
+			return false;
+		}
+		_fresh += 1.0;
+		return true;
+	}
+
+	bool Brazier::Light()
+	{
+		if (_fresh + _burning < 0.1) {
+			return false;
+		}
+		if (!_lit) {
+			_lit = true;
+			const double catchNow = m::Clamp(_fresh, 0.0, 0.5);  // the tinder under it: half a lump catches at once
+			_fresh -= catchNow;
+			_burning += catchNow;
+		}
+		return true;
+	}
+
+	void Brazier::Pump() { _air = m::Clamp(_air + 0.4, 0.0, 1.0); }
+
+	void Brazier::SetNotch(int a_notch) { _notch = a_notch < 0 ? 0 : (a_notch >= kNotches ? kNotches - 1 : a_notch); }
+
+	int Brazier::Coals() const
+	{
+		const double all = _fresh + _burning;
+		return all < 0.05 ? 0 : static_cast<int>(std::ceil(all - 0.05));
+	}
+
+	void Brazier::Step(double a_dt)
+	{
+		_height = Lag(_height, static_cast<double>(_notch) / (kNotches - 1), 0.15, a_dt);
+		if (_lit) {
+			// cold lumps catch from the burning ones (quicker as more burn, and with air)
+			const double catchRate = (0.12 + 0.1 * (std::min)(_burning, 3.0)) * (1.0 + 2.0 * _air);
+			const double caught = (std::min)(_fresh, _fresh * catchRate * a_dt + (_fresh > 0 ? 0.02 * a_dt : 0.0));
+			_fresh -= caught;
+			_burning += caught;
+			// and burn away: a lump lasts a minute and a half or so, less with the bellows going
+			_burning -= _burning * (0.009 + 0.012 * _air) * a_dt + 0.0015 * a_dt;
+			if (_burning <= 0.02) {
+				_burning = 0.0;
+				_lit = false;  // gone out (fresh lumps left in it want lighting again)
+			}
+		}
+		_air = (std::max)(0.0, _air - 0.4 * a_dt);
+		const double target = _lit ? (std::min)(1.3, _burning / 2.6) * (1.0 + 0.55 * _air) : 0.0;
+		_glow = Lag(_glow, target, target > _glow ? 1.2 : 2.5, a_dt);
+	}
+
+	double Brazier::Flame() const { return _glow * (0.4 + 0.6 * _height); }
 
 	// ------------------------------------------------------------------ the flask
 	Flask::Flask(const double* a_hardness, int a_count, const bool* a_grind)

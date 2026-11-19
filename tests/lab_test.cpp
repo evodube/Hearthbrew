@@ -104,6 +104,46 @@ static void TestBurner()
 	CHECK(k.f.Temp() > 0.4, "the flask cools slowly: %.2f after 3 s", k.f.Temp());
 }
 
+// The brazier: unlit gives nothing; three coals lit, wound halfway up, settle the flask to distilling; the bellows
+// flare it; wound down it falls back to a simmer; left alone it burns down
+static void TestBrazier()
+{
+	const double h[1] = { 0.5 };
+	Brazier      z;
+	Flask        f(h, 1);
+	auto run = [&](double a_s) {
+		for (double e = 0.0; e < a_s; e += kDt) {
+			z.Step(kDt);
+			f.Step(kDt, z.Flame());
+		}
+	};
+	CHECK(!z.Light(), "nothing to light in an empty pan");
+	for (int k = 0; k < 3; ++k) {
+		z.AddCoal();
+	}
+	z.SetNotch(4);
+	run(5.0);
+	CHECK(z.Flame() < 0.01, "cold coals give no heat: %.2f", z.Flame());
+	CHECK(z.Light(), "lit");
+	run(30.0);
+	CHECK(z.Burning() > 2.0 && z.Fresh() < 0.4, "the coals have caught: %.2f burning, %.2f cold", z.Burning(), z.Fresh());
+	CHECK(f.Temp() > Flask::kDistil - 0.06 && f.Temp() < Flask::kScorch, "halfway up, three coals distil: %.2f", f.Temp());
+	const double before = z.Flame();
+	z.Pump();
+	z.Pump();
+	run(1.0);
+	CHECK(z.Flame() > before * 1.15, "the bellows flare it: %.2f -> %.2f", before, z.Flame());
+	z.SetNotch(0);
+	run(25.0);
+	CHECK(f.Temp() < Flask::kDistil - 0.05, "wound down, it cools: %.2f", f.Temp());
+	run(400.0);
+	CHECK(z.Coals() <= 1, "left alone it burns down: %d lumps", z.Coals());
+	for (int k = 0; k < 10; ++k) {
+		z.AddCoal();
+	}
+	CHECK(z.Coals() <= Brazier::kMaxCoals, "the pan holds %d at most: %d", Brazier::kMaxCoals, z.Coals());
+}
+
 // The careful alchemist: grinds each to its fineness, simmers, hardest first, waits, steeps, cuts the heart clean
 static Result Careful(const double* h, int n, bool a_print, double a_max = kMaxBonus)
 {
@@ -306,6 +346,7 @@ int main()
 {
 	TestGrind();
 	TestBurner();
+	TestBrazier();
 	TestCareful();
 	TestCareless();
 	TestMiddling();
