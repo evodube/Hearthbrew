@@ -1543,7 +1543,7 @@ namespace Brew
 		Vec3 PestleTop() { return g_pestleTip + Vec3{ 0.25, 0.15, 1.0 }.Normalized() * L::kPestleLen; }
 
 		// the flask's stopper, out: lying on the plinth by the burner
-		Vec3 StopperRest() { return { L::kBaseX + 7.6, L::kBaseY + 3.6, L::kPlinthH + 0.35 }; }  // (on the base, clear of the glass)
+		Vec3 StopperRest() { return { L::kBaseX - 5.0, L::kBaseY - 1.4, L::kPlinthH + 0.35 }; }  // (on the base's front left, clear of the glass)
 
 		Vec3 HeadAt()
 		{
@@ -3763,7 +3763,7 @@ namespace Brew
 				return;
 			}
 			float sx = 0, sy = 0;
-			if (!Scene::Project({ L::kFlaskX + L::kBulbR + 3.0, L::kFlaskY, L::kBulbZ }, sx, sy)) {
+			if (!Scene::Project({ L::kBaseX + L::kBaseR + 3.0, L::kBaseY, L::kBulbZ }, sx, sy)) {
 				sx = W * 0.7f, sy = H * 0.45f;
 			}
 			auto*       dl = ImGui::GetBackgroundDrawList();
