@@ -1,5 +1,6 @@
 #include "Lab.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace hb
