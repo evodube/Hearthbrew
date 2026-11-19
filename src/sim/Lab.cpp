@@ -347,38 +347,54 @@ namespace hb
 
 	Result Flask::Score(double a_maxBonus, double a_failedPenalty) const
 	{
-		Line   lines[6];
-		double w[6] = { 1.0, 0.6, 0.8, 1.0, 0.8, 1.4 };
+		// only what this recipe asked for: a line for something that wasn't done is left out (weight < 0)
+		Line   lines[7];
+		double w[7] = { 1.0, 1.0, 0.6, -1.0, 1.0, 0.8, 1.4 };
 
-		// the grind (of the ones that are ground: a liquid or a powder isn't)
-		double grind = 0.0, dose = 0.0, worst = 2.0;
-		int    worstAt = 0, ground = 0;
+		// the grind (the powders) and the paste (what's chopped and mashed, or crushed): a liquid, or a powder already,
+		// isn't either
+		double grind = 0.0, paste = 0.0, dose = 0.0, worstG = 2.0, worstP = 2.0;
+		int    worstGAt = 0, worstPAt = 0, ground = 0, pasted = 0;
 		for (int i = 0; i < _n; ++i) {
 			dose += _r[i].DoseScore();
 			if (!_r[i].grind) {
 				continue;
 			}
 			const double g = _r[i].GrindScore();
-			grind += g;
-			++ground;
-			if (g < worst) {
-				worst = g;
-				worstAt = i;
+			if (_r[i].paste || _r[i].chop) {
+				paste += g;
+				++pasted;
+				if (g < worstP) {
+					worstP = g;
+					worstPAt = i;
+				}
+			} else {
+				grind += g;
+				++ground;
+				if (g < worstG) {
+					worstG = g;
+					worstGAt = i;
+				}
 			}
 		}
 		grind = ground ? grind / ground : 1.0;
+		paste = pasted ? paste / pasted : 1.0;
 		if (!ground) {
-			w[0] = -1.0;  // nothing was ground: the line's left out
+			w[0] = -1.0;
+		}
+		if (!pasted) {
+			w[1] = -1.0;
 		}
 		dose = _n ? dose / _n : 0.0;
-		lines[0] = { "The grind", _n ? (grind >= 0.9 ? "Each one ground just right" : _r[worstAt].GrindVerdict()) : "Nothing ground", grind };
+		lines[0] = { "The grind", grind >= 0.9 ? "Each one ground just right" : _r[worstGAt].GrindVerdict(), grind };
+		lines[1] = { "The paste", paste >= 0.9 ? "Mashed to a smooth paste" : _r[worstPAt].GrindVerdict(), paste };
 
 		bool over = false, under = false;
 		for (int i = 0; i < _n; ++i) {
 			over |= _r[i].dosed > 1.15;
 			under |= _r[i].dosed < 0.85;
 		}
-		lines[1] = { "The measure", dose >= 0.95 ? "Measured to the grain" : (over && !under ? "A heavy hand" : (under && !over ? "Too little of some" : "Uneven measures")), dose };
+		lines[2] = { "The measure", dose >= 0.95 ? "Measured to the grain" : (over && !under ? "A heavy hand" : (under && !over ? "Too little of some" : "Uneven measures")), dose };
 
 		// the order: hardest first, and each once the last has gone in
 		int pairs = 0, right = 0, timely = 0, added = 0;
@@ -419,37 +435,38 @@ namespace hb
 			}
 			orderWhy = cold ? "Into cold water" : "Rushed in together";
 		}
-		lines[2] = { "The order", orderWhy, order };
+		lines[3] = { "The order", orderWhy, order };  // (kept for the record: not shown, not counted)
 
 		// the heat while it steeped, less any time it boiled too hard
 		double heat = m::Max(0.0, _heat.Score() - _scorch * 0.04);
-		lines[3] = { "The heat", _scorch > 1.0 ? "Boiled too hard" : _heat.Verdict(), heat };
+		lines[4] = { "The heat", _scorch > 1.0 ? "Boiled too hard" : _heat.Verdict(), heat };
 
-		lines[4] = { "The steep", _steep >= 0.95 ? "Steeped through" : (_steep >= 0.6 ? "Not quite steeped" : "Hardly steeped"), _steep };
+		lines[5] = { "The steep", _steep >= 0.95 ? "Steeped through" : (_steep >= 0.6 ? "Not quite steeped" : "Hardly steeped"), _steep };
 
-		// the cut
+		// the distillate: how much of the clear middle of the run went into the vial, and how little of the cloudy
+		// first and last drops
 		const double total = _vHeads + _vHeart + _vTails + _vSmeared;
 		double       cut = 0.0;
-		const char*  cutWhy = "Nothing in the vial";
+		const char*  cutWhy = "Nothing ran into the vial";
 		if (total > 0.0) {
 			// a muddied heart is still mostly the heart, a little cloudy
 			const double heartFrac = (_vHeart + _vSmeared * 0.75) / (kTails - kHeads);
 			const double dirty = (_vHeads + _vTails + _vSmeared * 0.15) / total;
 			cut = m::Clamp(heartFrac * (1.0 - dirty * 2.5), 0.0, 1.0);
 			if (_vSmeared > 0.1) {
-				cutWhy = "Came over muddied";
+				cutWhy = "Boiled too hard: it came over muddied";
 			} else if (_vHeads > 0.03 && _vHeads >= _vTails) {
-				cutWhy = "Caught the cloudy heads";
+				cutWhy = "Caught the cloudy first drops";
 			} else if (_vTails > 0.03) {
-				cutWhy = "Ran into the tails";
+				cutWhy = "Let in the cloudy last drops";
 			} else if (heartFrac < 0.85) {
-				cutWhy = "Missed some of the heart";
+				cutWhy = "Missed some of the clear drops";
 			} else {
 				cutWhy = "Clear as springwater";
 			}
 		}
-		lines[5] = { "The cut", cutWhy, cut };
+		lines[6] = { "The distillate", cutWhy, cut };
 
-		return Grade(lines, w, 6, 5, a_maxBonus, a_failedPenalty);
+		return Grade(lines, w, 7, 6, a_maxBonus, a_failedPenalty);
 	}
 }

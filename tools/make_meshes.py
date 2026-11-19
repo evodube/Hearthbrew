@@ -1105,6 +1105,11 @@ def glassware():
     d = norm(sub(btip, c3))
     tube(green, add(c3, mul(d, r3 * 0.6)), btip, 4.4, 0.75, 40, 24)
     nif("GlassTeal", [("Glass", teal, "glass", GLASS_S)])
+    # the water in the flask on the burner (only there: the bulb and the flask under it start dry), a ball just inside
+    # its glass, cut off at the water's level by the DLL
+    fw = Mesh()
+    fw.lathe(ball(0.0, r1 - 0.25, n=40), 48, center=c1)
+    nif("FlaskWater", [("Water", fw, "water", (2.0, 120))])
     nif("GlassGreen", [("Glass", green, "glass", GLASS_S)])
 
 

@@ -113,7 +113,8 @@ namespace Brew
 			Squeeze,     // (unused)
 			Muddle,      // the juicing bowl's pestle, crushing berries
 			Juicer,      // the juicing bowl, carried to a dish to tip the juice in
-			Cork         // carried to the vial's mouth to stopper it
+			Cork,        // carried to the vial's mouth to stopper it
+			Stopper      // the flask's stopper, carried up to its mouth to seal it (or taken out)
 		};
 
 		struct Ing
@@ -1175,7 +1176,12 @@ namespace Brew
 					gl.occludes = false;
 					gl.unshadowed = true;
 				}
-				P.appWater = part({ "liquid01:14" });
+				// the water: in the flask on the burner only (the game's own fills the bulb and the flask under it too,
+				// before anything's distilled)
+				P.appWater = Ours("FlaskWater");
+				if (P.appWater >= 0) {
+					Scene::Place(P.appWater, at, {}, sc);
+				}
 				P.appDrip = part({ "liquid01:15" });
 				P.appGlow = part({ "burner01:23" });
 				Scene::Relax(P.appGlow);  // (an effect shader: the coals' glow)
@@ -1668,15 +1674,14 @@ namespace Brew
 				Audio::Take("clink_", 0.5f);
 				return;
 			}
-			// the alembic's head: seated or lifted with a click
+			// the flask's stopper: picked up (out of the flask's mouth, if it's in) and carried
 			if (NearScreen(HeadAt(), mx, my, 1.4, 26.0f)) {
-				const bool on = !g_flask->HeadOn();
-				if (on && !g_flask->AllIn()) {
-					Toast("Every powder goes in before the head is seated");
-					return;
+				if (g_flask->HeadOn()) {
+					g_flask->SetHead(false);
+					Audio::Take("clink_", 0.5f);
 				}
-				g_flask->SetHead(on);
-				Audio::Take("clink_", 0.7f);
+				g_hold = Hold::Stopper;
+				g_carry = HeadAt() + Vec3{ 0, 0, 1.0 };
 				return;
 			}
 			// the pestle (by its handle, or anywhere in the mortar with something in it)
@@ -1936,6 +1941,21 @@ namespace Brew
 					Toast("That dish already has something in it");
 				}
 				break;
+			case Hold::Stopper:
+				// over the flask's mouth: pushed in, sealing it; anywhere else, laid back down on the base
+				if (NearScreen(MouthAt(), mx, my, 1.8, 40.0f) || std::hypot(g_carry.x - L::kFlaskX, g_carry.y - L::kFlaskY) < 2.0) {
+					if (!g_flask->AllIn()) {
+						Toast("Every powder goes in before the flask's stoppered");
+						g_head = 0.0;
+					} else {
+						g_flask->SetHead(true);
+						g_head = 1.0;
+						Audio::Take("clink_", 0.7f);
+					}
+				} else {
+					g_head = 0.0;
+				}
+				break;
 			case Hold::Cork:
 				// over the vial's mouth: pushed in, and the brew's done
 				if (NearScreen(g_vialAt + Vec3{ 0, 0, L::kVialH + 0.4 }, mx, my, 1.4, 34.0f)) {
@@ -2078,6 +2098,11 @@ namespace Brew
 							Spray(g_muddleTip + Vec3{ 0, 0, 0.4 }, 3, col, 1.2, 2.0, 0.08f, 0.6);
 						}
 					}
+				}
+				break;
+			case Hold::Stopper:
+				if (OnPlane(mx, my, L::kNeckTop + 1.2, x, y)) {
+					g_carry = { x, y, L::kNeckTop + 1.2 };
 				}
 				break;
 			case Hold::Cork:
@@ -3173,6 +3198,7 @@ namespace Brew
 					lk.lift[c] = static_cast<float>(brew + (g_brew.colour[c] - brew) * turn);
 				}
 				lk.lift[3] = 0.85f;
+				lk.alpha = 0.82f;  // (a little clear: the glass's far side faintly through it)
 				lk.shadow = false;
 				lk.occludes = false;
 				std::memset(lk.clips, 0, sizeof(lk.clips));
@@ -3222,7 +3248,11 @@ namespace Brew
 				const double k = Smooth(g_head);
 				const Vec3   rest = StopperRest() + Vec3{ 0, 0, 0.6 }, seat = MouthAt() + Vec3{ 0, 0, -0.5 };
 				const Vec3   at = rest * (1.0 - k) + seat * k + Vec3{ 0, 0, std::sin(k * kPi) * 3.0 };
-				Scene::Place(P.stopper, at, Quat::Nlerp(RotZ(0.4) * RotY(kPi * 0.5) * Quat{}, Quat{}, k), 1.0f);
+				if (g_hold == Hold::Stopper) {
+					Scene::Place(P.stopper, g_carry, {}, 1.0f);  // (carried upright, ready to push in)
+				} else {
+					Scene::Place(P.stopper, at, Quat::Nlerp(RotZ(0.4) * RotY(kPi * 0.5) * Quat{}, Quat{}, k), 1.0f);
+				}
 				Scene::Place(P.damper, HandleAt(), RotZ(kDamperA), 1.0f);
 				// the coals' grate, the coals on it; under it, their glow through its holes (brighter as the air's blown)
 				Scene::Place(P.grate, PanAt() - Vec3{ 0, 0, kGrateT }, {}, 1.0f);
@@ -3548,6 +3578,9 @@ namespace Brew
 			if (g_hold == Hold::Cork) {
 				return "Over the vial's mouth: let go to stopper it";
 			}
+			if (g_hold == Hold::Stopper) {
+				return "Carry it up over the flask's mouth and let go to seal it (anywhere else lays it back down)";
+			}
 			if (g_hold == Hold::Board) {
 				return "Hold its right end over the stone mortar: it tips, and the pieces slide in";
 			}
@@ -3660,7 +3693,7 @@ namespace Brew
 				return "Keep it at a gentle simmer while it steeps: small bubbles, no boil";
 			}
 			if (!f.HeadOn()) {
-				return "Steeped. Click the stopper (by the burner) to seal the flask";
+				return "Steeped. Drag the stopper (on the base) up to the flask's mouth to seal it";
 			}
 			if (!f.Distilling()) {
 				return "Open the air vent (or pump the bellows) to distil";
@@ -3784,6 +3817,63 @@ namespace Brew
 
 		// The flask's temperature, as a gauge beside it: cold, a simmer (to steep), the distilling heat, too hot; a mark
 		// for the water now and a fainter one for where the flame is taking it
+		// How fine what's in a mortar (or on the board) is: a bar from whole to dust, its right fineness marked in green
+		// (a little either side of it yellow; past it, red: worked to slurry), and where it is now
+		void FinenessMeter(float W, float H, const Vec3& a_at, const hb::Reagent& a_r, bool a_board)
+		{
+			float sx = 0, sy = 0;
+			if (!Scene::Project(a_at, sx, sy)) {
+				return;
+			}
+			(void)W;
+			sy = Clamp(sy, S(90), H - S(120));
+			auto*        dl = ImGui::GetBackgroundDrawList();
+			const float  w = S(190), h = S(12);
+			const float  x0 = sx - w * 0.5f, x1 = sx + w * 0.5f, y0 = sy, y1 = sy + h;
+			const double tg = a_r.Target();
+			auto X = [&](double v) { return x0 + static_cast<float>(Clamp(v, 0.0, 1.0)) * w; };
+			Shadow(dl, ImVec2(x0 - S(12), y0 - S(30)), ImVec2(x1 + S(12), y1 + S(10)), S(10), 0.5f);
+			dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(70, 70, 70, 200));
+			if (a_board) {
+				// chopping only goes so far (then it's mashed): the bar fills to there
+				dl->AddRectFilled(ImVec2(X(a_r.ChopLimit() - 0.02), y0), ImVec2(X(a_r.ChopLimit()), y1), IM_COL32(80, 160, 90, 230));
+			} else {
+				dl->AddRectFilled(ImVec2(X(tg - 0.18), y0), ImVec2(X(tg - 0.06), y1), IM_COL32(190, 170, 80, 210));
+				dl->AddRectFilled(ImVec2(X(tg - 0.06), y0), ImVec2(X(tg + 0.06), y1), IM_COL32(80, 160, 90, 230));
+				dl->AddRectFilled(ImVec2(X(tg + 0.06), y0), ImVec2(X(tg + 0.12), y1), IM_COL32(190, 170, 80, 210));
+				dl->AddRectFilled(ImVec2(X(tg + 0.12), y0), ImVec2(x1, y1), IM_COL32(190, 70, 50, 210));
+			}
+			dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), Alpha(kWhite, 0.7f), 0.0f, 0, 1.2f * g_ui);
+			const float cx = X(a_r.ground);
+			dl->AddRectFilled(ImVec2(cx - S(1.5f), y0 - S(4)), ImVec2(cx + S(1.5f), y1 + S(4)), kWhite);
+			const double d = a_r.ground - tg;
+			std::string label;
+			if (a_board) {
+				label = a_r.ground >= a_r.ChopLimit() - 0.005 ? "CHOPPED: INTO THE PASTE MORTAR" : "CHOP";
+			} else {
+				const bool p = a_r.paste || a_r.chop;
+				label = d < -0.18 ? (p ? "LUMPY" : "COARSE") : d < -0.06 ? "NEARLY" : d <= 0.06 ? "JUST RIGHT" : d <= 0.12 ? (p ? "A LITTLE THIN" : "A LITTLE FINE") : (p ? "SLURRY" : "PASTE");
+				label = std::string(p ? "PASTE: " : "GRIND: ") + label;
+			}
+			TextC(dl, F.tiny, sx, y0 - S(22), kWhite, label, 0.12f, 0.75f);
+		}
+
+		void FinenessMeters(float W, float H)
+		{
+			if (!Config::Get().tempMeter || !g_flask || g_phase != Phase::Brewing) {
+				return;
+			}
+			if (g_inMortar >= 0 && g_inMortar < g_flask->Count()) {
+				FinenessMeter(W, H, MortarAt() + Vec3{ 0, 0, L::kMortarRim + 5.5 }, g_flask->At(g_inMortar), false);
+			}
+			if (g_inPaster >= 0 && g_inPaster < g_flask->Count()) {
+				FinenessMeter(W, H, PasterAt() + Vec3{ 0, 0, L::kMortarRim * L::kPasteK + 5.5 }, g_flask->At(g_inPaster), false);
+			}
+			if (g_onBoard >= 0 && g_onBoard < g_flask->Count() && g_inPaster != g_onBoard) {
+				FinenessMeter(W, H, BoardAt() + Vec3{ 0, 0, 4.5 }, g_flask->At(g_onBoard), true);
+			}
+		}
+
 		void TempMeter(float W, float H)
 		{
 			if (!Config::Get().tempMeter || !g_flask) {
@@ -3945,7 +4035,7 @@ namespace Brew
 				"Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, by casting a fire spell at them or with the taper (hold its end in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
-				"Distil: click the stopper lying by the burner to seal the flask, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
+				"Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
 				"Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
 			};
 			const float  w = S(600);
@@ -3970,13 +4060,13 @@ namespace Brew
 		{
 			const std::string l = a_l.label;
 			if (l == "The grind") {
-				return "Each ingredient wants its own grind: petals coarse, roots and bone fine. Stop before it turns to paste.";
+				return "Each ingredient wants its own grind (the meter by the mortar shows it): petals coarse, roots and bone fine. Stop in the green.";
 			}
 			if (l == "The measure") {
 				return "About two thirds of a dish is one dose: not a pinch, not the lot.";
 			}
-			if (l == "The order") {
-				return "Hardest first, and wait for each to go into the water before the next. Never into cold water.";
+			if (l == "The paste") {
+				return "Chop it small, then mash it in the paste mortar till the meter's in the green: smooth, but not worked to slurry.";
 			}
 			if (l == "The heat") {
 				return "Keep it at a simmer while it steeps: small bubbles, never a rolling boil.";
@@ -3984,7 +4074,7 @@ namespace Brew
 			if (l == "The steep") {
 				return "Give it time at a simmer before you seat the head and distil.";
 			}
-			if (l == "The cut") {
+			if (l == "The distillate") {
 				return "Only the clear drops: let the cloudy first ones fall in the slop dish, and pull the vial away when it clouds again. Not too much heat.";
 			}
 			return {};
@@ -4124,7 +4214,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "BellowsStand", "CoalGrate", "GrateGlow", "Stopper", "GlassTeal", "GlassGreen", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "BellowsStand", "CoalGrate", "GrateGlow", "Stopper", "GlassTeal", "GlassGreen", "FlaskWater", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 1; k <= 16; ++k) {
@@ -4204,6 +4294,7 @@ namespace Brew
 			Vignette(ImGui::GetBackgroundDrawList(), W, H);
 			StepsCard();
 			TempMeter(W, H);
+			FinenessMeters(W, H);
 			HintLine(W, H);
 			StopperButton(W, H);
 			FireButton(W, H);

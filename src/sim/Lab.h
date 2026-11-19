@@ -259,9 +259,9 @@ namespace hb
 		// How cloudy the drop coming off right now is: 1 heads/tails at their worst .. 0 clear
 		double Cloudiness() const;
 		bool   Done() const { return _run >= 1.0; }
-		double InVial() const { return _vHeads + _vHeart + _vTails; }
+		double InVial() const { return _vHeads + _vHeart + _vTails + _vSmeared; }  // (the smeared heart too: it came over)
 		double HeartInVial() const { return _vHeart; }
-		double CutInVial() const { return _vHeads + _vTails; }
+		double CutInVial() const { return _vHeads + _vTails + _vSmeared * 0.4; }  // (what clouds it)
 
 		// Drops since the last call (for sounds and the splashes): how many fell, and how many of them into the vial
 		int    TakeDrops(int& a_intoVial);
