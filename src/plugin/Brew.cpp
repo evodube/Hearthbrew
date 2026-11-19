@@ -275,6 +275,7 @@ namespace Brew
 		bool   g_knifeOn = false, g_knifeCut = false;
 		double g_knifeAnim = -1.0;
 		double g_fallT = 10.0;   // since what was chopped was tipped into the paste mortar (falling in)
+		constexpr double kBoardCarryZ = 9.0;  // the board's held this high: above the mortars, its right end over one
 		constexpr double kChopLen = 4.4;  // what's chopped, laid along the board
 		constexpr int    kMaxBits = 8;    // pieces drawn (more strokes mince them smaller)
 		int    g_inJuicer = -1;  // the berries in the juicing bowl
@@ -1198,7 +1199,7 @@ namespace Brew
 				Scene::Stretch(P.crate, 4.2f, 2.6f, static_cast<float>(L::kBellowsZ - L::kPlinthH));
 				auto& cl = Scene::LookOf(P.crate);
 				cl.tint[0] = 0.55f, cl.tint[1] = 0.45f, cl.tint[2] = 0.36f;  // (dark, old wood)
-				P.stopper = Ours("CorkLoose");
+				P.stopper = Ours("Stopper");
 				P.damper = Ours("Damper");
 			}
 			// the slop dish under the spout, and the vial (the potion's own bottle)
@@ -1733,8 +1734,6 @@ namespace Brew
 		}
 
 		// what's chopped, slid off the board's right end into the paste mortar
-		static constexpr double kBoardCarryZ = 9.0;  // the board's held this high: above the mortars, its right end over one
-
 		void SpillBoard()
 		{
 			if (g_onBoard < 0 || g_inPaster >= 0) {
@@ -3203,10 +3202,11 @@ namespace Brew
 			}
 			// ---- the flask's stopper: in its top, or lying on the plinth beside it; the burner's air vent; the coals' glow
 			{
+				// (in the mouth: half pushed in; out: lying on its side on the base)
 				const double k = Smooth(g_head);
-				const Vec3   rest = StopperRest(), seat = MouthAt() + Vec3{ 0, 0, 0.1 };
+				const Vec3   rest = StopperRest() + Vec3{ 0, 0, 0.6 }, seat = MouthAt() + Vec3{ 0, 0, -0.5 };
 				const Vec3   at = rest * (1.0 - k) + seat * k + Vec3{ 0, 0, std::sin(k * kPi) * 3.0 };
-				Scene::Place(P.stopper, at, Quat::Nlerp(RotY(kPi * 0.5) * RotZ(0.4), Quat{}, k), 0.8f);
+				Scene::Place(P.stopper, at, Quat::Nlerp(RotZ(0.4) * RotY(kPi * 0.5) * Quat{}, Quat{}, k), 1.0f);
 				Scene::Place(P.damper, HandleAt(), RotZ(kDamperA), 1.0f);
 				Scene::Hide(P.appGlow, !g_brazier.Lit() || g_brazier.Glow() < 0.15);
 			}
@@ -4097,7 +4097,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "GlassTeal", "GlassGreen", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "Stopper", "GlassTeal", "GlassGreen", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 1; k <= 16; ++k) {

@@ -896,6 +896,10 @@ def lab():
     cork = Mesh()
     cork.cylinder((0, 0, 4.25 * s_), (0, 0, 4.95 * s_), 0.41 * s_, 12)
     nif("Cork", [("Cork", cork, "cork", MATTE_S)])
+    # the flask's stopper: a tapered cork plug for its wide mouth (its bottom's middle at the origin)
+    stop = Mesh()
+    stop.lathe([(0.0, 0.0), (0.74, 0.0), (0.8, 0.05), (0.96, 0.95), (0.92, 1.05), (0.0, 1.05)], 28, urep=2.0)
+    nif("Stopper", [("Cork", stop, "cork", MATTE_S)])
     # a cork on its own (its base at the origin), lying on the bench by the vial till it's needed
     loose = Mesh()
     loose.cylinder((0, 0, -0.42 * s_), (0, 0, 0.42 * s_), 0.41 * s_, 14)
@@ -1030,9 +1034,9 @@ def glassware():
 
     teal, green = Mesh(), Mesh()
     # the flask on the burner: a ball, an open mouth on top (poured into, stoppered), its neck down to the bulb
-    c1, r1 = (7.8, 111.85, 106.6), 5.9
-    prof = ball(0.0, r1, top=1.25)
-    prof += [(1.25, prof[-1][1] + 0.9), (1.55, prof[-1][1] + 1.2)]
+    c1, r1 = (7.8, 111.85, 107.3), 6.6
+    prof = ball(0.0, r1, top=2.2)  # (a wide mouth: room to pour the ingredients in, and for its stopper)
+    prof += [(2.2, 114.6 - c1[2]), (2.55, 114.85 - c1[2]), (2.6, 115.0 - c1[2]), (2.25, 115.05 - c1[2])]
     teal.lathe(prof, 64, center=c1)
     tip = (20.5, 106.7, 98.6)
     d = norm(sub(tip, c1))
