@@ -156,7 +156,8 @@ namespace Brew
 		{
 			Scene::Id juicer = -1, muddler = -1;
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, knob = -1, knobPost = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
-					  slop = -1, vial = -1, vialLiquid = -1, cork = -1, result = -1;
+					  slop = -1, vial = -1, vialCollar = -1, vialLiquid = -1, cork = -1, result = -1;
+			int vialLevel = 0;  // which of the vial's fill levels is showing (0: none)
 			std::vector<Scene::Id> dishes;
 			std::vector<bool>      readyDish;  // the dish is an ingredient that comes in its own bowl
 			std::vector<std::pair<Scene::Id, int>> decor;
@@ -569,8 +570,10 @@ namespace Brew
 			// the vial: an empty one of the game's if there is one; and its cork, on the bench beside it
 			P.vial = KitAdd(Kit::Role::Vial);
 			Scene::Hide(P.vial, true);
-			P.vialLiquid = Ours("VialLiquid");
-			Scene::Hide(P.vialLiquid, true);
+			P.vialCollar = Ours("VialCollar");  // (its iron collar: drawn apart from the see-through glass)
+			Scene::Hide(P.vialCollar, true);
+			P.vialLiquid = -1;
+			P.vialLevel = 0;
 			P.cork = Ours("CorkLoose");
 			// the clutter at the back
 			static const Vec3 kSpots[] = { { -24.0, 13.0, 0.0 }, { -6.0, 14.0, 0.0 }, { 29.0, 12.0, 0.0 }, { 30.0, -11.0, 0.0 }, { -30.0, -13.0, 0.0 } };
@@ -831,6 +834,7 @@ namespace Brew
 			}
 			Scene::Hide(P.vial, true);
 			Scene::Hide(P.vialLiquid, true);
+			Scene::Hide(P.vialCollar, true);
 			Scene::SetCamera(ResultAt() + Vec3{ -2.0, 0.0, 3.5 }, 40.0f);
 		}
 
@@ -1912,23 +1916,32 @@ namespace Brew
 				Scene::Place(P.cork, CorkAt(), RotY(kPi * 0.5) * RotZ(0.3), 1.0f);
 			}
 			if (g_phase != Phase::Result) {
-				Pose p;
+				Pose p, vialPose;
+				bool vialPlaced = false;
 				if (FitBox(P.vial, Kit::Get(Kit::Role::Vial), g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
 					Apply(P.vial, p);
+					vialPose = p;
+					vialPlaced = true;
+					if (!Game(Kit::Role::Vial)) {
+						Apply(P.vialCollar, p);
+					}
 					auto& vl = Scene::LookOf(P.vial);
 					vl.alpha = 0.38f;  // glass: what's in it shows
 					vl.shadow = false;
 					vl.occludes = false;
 				}
-				// what's in it: a level of the distillate, clear or clouded by what's been let in
-				if (P.vialLiquid >= 0) {
+				// what's in it: the inside of its body filled to the level (one of its fill steps), clear or clouded by
+				// what's been let in
+				{
 					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads), 0.0, 1.0);
-					Scene::Hide(P.vialLiquid, fill < 0.02);
-					if (fill >= 0.02) {
-						// a column from the vial's floor to the level, inside its glass (up to its shoulder)
-						const double level = 0.1 + fill * L::kVialH * 0.55;
-						Scene::Place(P.vialLiquid, g_vialAt + Vec3{ 0, 0, 0.32 }, {}, 1.0f);
-						Scene::Stretch(P.vialLiquid, 1.0f, 1.0f, static_cast<float>(level));
+					const int    level = fill < 0.02 || Game(Kit::Role::Vial) ? 0 : std::clamp(static_cast<int>(std::lround(fill * 16.0)), 1, 16);
+					if (level != P.vialLevel) {
+						Scene::Remove(P.vialLiquid);
+						P.vialLiquid = level ? Ours(fmt::format("VialLiquid{:02}", level).c_str()) : -1;
+						P.vialLevel = level;
+					}
+					if (P.vialLiquid >= 0 && vialPlaced) {
+						Apply(P.vialLiquid, vialPose);
 						const double cloud = g_flask->InVial() > 0.0 ? Clamp(g_flask->CutInVial() / g_flask->InVial() * 2.5, 0.0, 1.0) : 0.0;
 						auto&        ll = Scene::LookOf(P.vialLiquid);
 						for (int c = 0; c < 3; ++c) {
@@ -1939,6 +1952,8 @@ namespace Brew
 						ll.shadow = false;
 						ll.unshadowed = true;
 						ll.occludes = false;
+					} else if (P.vialLiquid >= 0) {
+						Scene::Hide(P.vialLiquid, true);
 					}
 				}
 
@@ -2624,8 +2639,11 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialLiquid", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
+			}
+			for (int k = 1; k <= 16; ++k) {
+				ours.push_back(fmt::format("Hearthbrew\\VialLiquid{:02}.nif", k));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
 				const auto& m = Kit::Get(static_cast<Kit::Role>(k));

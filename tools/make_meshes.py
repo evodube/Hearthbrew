@@ -642,22 +642,53 @@ def lab():
     COPPER_S = (0.7, 35)
     nif("Alembic", [("Head", head, "copper", COPPER_S), ("Pipe", pipe, "copper", COPPER_S)])
 
-    # a vial, for a potion with no mesh of its own: glass, its base at the origin; and its cork
-    vial, cork = Mesh(), Mesh()
+    # the vial: an egg-shaped glass body on a small flat foot, a short neck with a flared lip; an iron collar round its
+    # neck (a band, a ring and a clasp in front: drawn apart from the glass, which is see-through); and its cork. Its
+    # base at the origin, kVialH high.
     vh = L["kVialH"]
-    vial.lathe([(0.0, 0.0), (1.0, 0.0), (1.15, 0.3), (1.15, vh * 0.62), (0.5, vh * 0.8), (0.42, vh - 0.2), (0.55, vh), (0.0, vh)], 28)
-    cork.cylinder((0, 0, vh - 0.5), (0, 0, vh + 0.45), 0.44, 12)
+    s_ = vh / 4.6  # (made 4.6 high, scaled to the vial's height)
+
+    def body_r(z):
+        """The glass's outside radius at height z (unscaled): an egg, widest low down, drawn in to the neck."""
+        if z <= 0.0:
+            return 0.62
+        if z < 3.5:
+            t = z / 3.5
+            return max(0.42, 0.62 + 0.72 * math.sin(math.pi * min(1.0, t * 1.12)) ** 0.85 - 0.25 * t)
+        return 0.42
+
+    prof = [(0.0, 0.0), (0.62, 0.0)]
+    for i in range(1, 24):
+        z = 3.5 * i / 24
+        prof.append((body_r(z), z))
+    prof += [(0.42, 3.5), (0.38, 3.7), (0.38, 4.4), (0.5, 4.5), (0.47, 4.6), (0.0, 4.6)]
+    vial = Mesh()
+    vial.lathe([(r * s_, z * s_) for r, z in prof], 36)
     nif("Vial", [("Glass", vial, "glass", GLASS_S)])  # (open: its cork lies by it till it's stoppered)
-    # what's in the vial: a column of liquid inside its body, unit high (the DLL stretches it to the level), its base at
-    # the vial's floor
-    col = Mesh()
-    ir = 1.0
-    col.lathe([(0.0, 0.0), (ir * 0.9, 0.0), (ir, 0.06), (ir, 1.0), (0.0, 1.0)], 28)
-    nif("VialLiquid", [("Liquid", col, "water", (2.0, 120))])
+    collar = Mesh()
+    collar.lathe([(0.0, 3.32 * s_), (0.52 * s_, 3.32 * s_), (0.56 * s_, 3.42 * s_), (0.66 * s_, 3.48 * s_), (0.66 * s_, 3.58 * s_), (0.5 * s_, 3.62 * s_),
+                  (0.44 * s_, 3.75 * s_), (0.44 * s_, 4.05 * s_), (0.5 * s_, 4.1 * s_), (0.0, 4.1 * s_)], 32)
+    collar.box(-0.1 * s_, 0.1 * s_, -0.72 * s_, -0.5 * s_, 3.5 * s_, 3.9 * s_)  # the clasp
+    collar.box(-0.16 * s_, 0.16 * s_, -0.74 * s_, -0.66 * s_, 3.62 * s_, 3.78 * s_)
+    nif("VialCollar", [("Collar", collar, "iron", IRON_S)])
+    # what's in it: the inside of the body filled to a level, in steps (the DLL picks the nearest), each a closed solid
+    for k in range(1, 17):
+        h = 3.45 * k / 16
+        lp = [(0.0, 0.08)]
+        n = max(2, int(24 * h / 3.45))
+        for i in range(n + 1):
+            z = 0.08 + (h - 0.08) * i / n
+            lp.append((max(0.05, body_r(z) - 0.09), z))
+        lp.append((0.0, h))
+        liq = Mesh()
+        liq.lathe([(r * s_, z * s_) for r, z in lp], 28)
+        nif(f"VialLiquid{k:02d}", [("Liquid", liq, "water", (2.0, 120))])
+    cork = Mesh()
+    cork.cylinder((0, 0, 4.25 * s_), (0, 0, 4.95 * s_), 0.41 * s_, 12)
     nif("Cork", [("Cork", cork, "cork", MATTE_S)])
     # a cork on its own (its base at the origin), lying on the bench by the vial till it's needed
     loose = Mesh()
-    loose.cylinder((0, 0, -0.45), (0, 0, 0.45), 0.44, 14)
+    loose.cylinder((0, 0, -0.42 * s_), (0, 0, 0.42 * s_), 0.41 * s_, 14)
     nif("CorkLoose", [("Cork", loose, "cork", MATTE_S)])
 
     # (from Hearthcooking: its clove texture, assets/textures/Hearthbrew/clove.dds, is Hearthcooking's)
