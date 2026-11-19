@@ -57,6 +57,7 @@ namespace Potions
 	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name);
 
 	double Hardness(const std::string& a_name);
+	bool   EspLoaded();  // Hearthbrew.esp is in the load order (its empty potions are the ranked ones)
 	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3]);
 	bool   PowderColour(const std::string& a_name, float (&a_out)[3]);  // what it grinds to, if it's known
 

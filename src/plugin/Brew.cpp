@@ -224,6 +224,7 @@ namespace Brew
 		RE::AlchemyItem* g_given = nullptr;
 		std::string      g_givenName;
 		double           g_servedAt = 0.0;
+		bool             g_unranked = false;  // it couldn't be made into the ranked potion: the game's own was kept
 
 		// UI -> lab
 		enum class Act
@@ -767,6 +768,9 @@ namespace Brew
 			Scene::SetCamera({ -1.0, 0.0, 4.0 }, 84.0f, true);
 			Audio::Ready();
 			g_phase = Config::Get().ask ? Phase::Ask : Phase::Brewing;
+			if (!Potions::EspLoaded()) {
+				Toast("Hearthbrew.esp isn't enabled: this potion can't be ranked");
+			}
 			if (g_phase == Phase::Brewing) {
 				Audio::Play({ "ui_equip", 0.8f });
 			}
@@ -801,6 +805,7 @@ namespace Brew
 			const auto& cfg = Config::Get();
 			g_result = g_flask->Score(cfg.maxBonus / 100.0, cfg.failedPenalty / 100.0);
 			g_given = Potions::Give(g_brew, g_result.rank, g_givenName);
+			g_unranked = g_given == g_brew.potion;
 			g_phase = Phase::Result;
 			g_servedAt = g_clock;
 			g_hold = Hold::None;
@@ -2507,6 +2512,12 @@ namespace Brew
 				const double b = g_result.bonus;
 				const auto   s = std::abs(b) < 0.0005 ? std::string("As strong as the game's own") : fmt::format("{}{:.0f}% strength, duration and worth", b > 0 ? "+" : "-", std::abs(b) * 100.0);
 				TextC(bg, F.sans, W * 0.5f, ty + F.title->FontSize + S(64), Alpha(b < 0 ? IM_COL32(230, 170, 150, 255) : kWhite, a), s, 0.05f, 0.8f);
+				if (g_unranked) {
+					TextC(bg, F.sans, W * 0.5f, ty + F.title->FontSize + S(94), Alpha(IM_COL32(230, 170, 150, 255), a),
+						Potions::EspLoaded() ? "It couldn't be made: you keep the game's own potion (see Hearthbrew.log)" :
+						                       "Hearthbrew.esp isn't enabled: you keep the game's own potion. Enable it in your load order.",
+						0.03f, 0.8f);
+				}
 			}
 			std::vector<std::pair<double, std::string>> tips;
 			for (int i = 0; i < g_result.count; ++i) {

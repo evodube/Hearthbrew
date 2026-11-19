@@ -446,8 +446,17 @@ namespace Potions
 		return 0.5;
 	}
 
+	bool EspLoaded()
+	{
+		auto* dh = RE::TESDataHandler::GetSingleton();
+		return dh && dh->LookupModByName(EspIds::kPlugin) && SlotForm(0);
+	}
+
 	void OnDataLoaded()
 	{
+		if (!EspLoaded()) {
+			spdlog::critical("{} isn't in the load order: potions brewed by hand keep the game's name and strength. Enable it (it's a light plugin).", EspIds::kPlugin);
+		}
 		static CraftWatch s_craft;
 		static PackWatch  s_pack;
 		if (auto* src = RE::ItemCrafted::GetEventSource()) {
