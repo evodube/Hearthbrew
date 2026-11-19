@@ -1933,11 +1933,11 @@ namespace Brew
 						auto& r = g_flask->At(g_onBoard);
 						r.Chop();
 						++in.chops;
-						bool near = false;
+						bool closeBy = false;
 						for (double c : in.cuts) {
-							near |= std::abs(c - rel) < 0.3;
+							closeBy |= std::abs(c - rel) < 0.3;
 						}
-						if (!near && static_cast<int>(in.cuts.size()) < kMaxBits - 1) {
+						if (!closeBy && static_cast<int>(in.cuts.size()) < kMaxBits - 1) {
 							in.cuts.push_back(rel);
 						}
 						g_lastCut = g_knifeX;
