@@ -25,6 +25,7 @@ namespace Brew
 		constexpr double kCarryZ = 7.0;      // how high things are carried
 		constexpr double kDishFull = 1.5;    // a dish holds this many doses of its powder
 		constexpr double kPourRate = 0.55;   // doses a second, tipped over the flask
+		constexpr double kVialLift = 0.7;    // the vial stands this far up off the bench (about a centimetre)
 		constexpr double kPourZ = L::kNeckTop + 3.0;  // a dish is carried this high, to pour into the neck
 
 		// ---------------------------------------------------------------- small helpers
@@ -212,7 +213,7 @@ namespace Brew
 		double g_grabY = 0.0, g_wickAt = 0.0;
 		double g_head = 0.0;     // the alembic's head: 0 lifted .. 1 seated (eased)
 		bool   g_vialUnder = false;
-		Vec3   g_vialAt{ L::kVialAsideX, L::kVialAsideY, 0.0 };
+		Vec3   g_vialAt{ L::kVialAsideX, L::kVialAsideY, kVialLift };
 		double g_pourT = 0.0, g_tipT = 0.0;  // the held dish's tip (0..1, eased), the mortar's
 		double g_pourSound = 0.0;
 		double g_corkIn = -1.0;  // when the cork went into the vial (-1: not yet)
@@ -692,7 +693,7 @@ namespace Brew
 			g_travel = 0.0;
 			g_head = 0.0;
 			g_vialUnder = false;
-			g_vialAt = { L::kVialAsideX, L::kVialAsideY, 0.0 };
+			g_vialAt = { L::kVialAsideX, L::kVialAsideY, kVialLift };
 			g_pourT = g_tipT = 0.0;
 			g_overDish = -1;
 			g_overFlask = false;
@@ -1120,7 +1121,7 @@ namespace Brew
 				{
 					const Vec3 u = VialUnderAt();
 					g_vialUnder = std::hypot(g_vialAt.x - u.x, g_vialAt.y - u.y) < 4.5;
-					g_vialAt = g_vialUnder ? u : Vec3{ L::kVialAsideX, L::kVialAsideY, 0.0 };
+					g_vialAt = g_vialUnder ? u + Vec3{ 0, 0, kVialLift } : Vec3{ L::kVialAsideX, L::kVialAsideY, kVialLift };
 					g_flask->SetVial(g_vialUnder);
 					Audio::Take("clink_", 0.6f);
 				}
@@ -1193,7 +1194,7 @@ namespace Brew
 				break;
 			case Hold::Vial:
 				if (OnPlane(mx, my, 0.0, x, y)) {
-					g_vialAt = { Clamp(x, L::kSpoutX - 6.0, L::kSpoutX + 6.0), Clamp(y, L::kVialAsideY - 2.0, L::kSpoutY + 2.0), 0.0 };
+					g_vialAt = { Clamp(x, L::kSpoutX - 6.0, L::kSpoutX + 6.0), Clamp(y, L::kVialAsideY - 2.0, L::kSpoutY + 2.0), kVialLift };
 				}
 				break;
 			case Hold::Pestle:
@@ -1337,7 +1338,7 @@ namespace Brew
 			if (drops > 0) {
 				const double c = g_flask->Cloudiness();
 				const float  col[4] = { static_cast<float>(0.75 + 0.2 * c), static_cast<float>(0.82 + 0.1 * c), static_cast<float>(0.88), static_cast<float>(0.55 + 0.4 * c) };
-				const double floorZ = g_vialUnder ? L::kVialH : 1.2;
+				const double floorZ = g_vialUnder ? L::kVialH + kVialLift : 1.2;
 				for (int k = 0; k < drops && k < 4; ++k) {
 					Spray(SpoutAt(), 1, col, 0.0, 0.0, 0.11f, floorZ, true, Render3D::Sprite::Kind::Grain, std::sqrt(2.0 * (SpoutAt().z - floorZ) / 60.0));
 				}
