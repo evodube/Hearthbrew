@@ -59,6 +59,13 @@ namespace Scene
 	// Only the mesh's parts whose names hold any of these (lower case): the game's mortar-and-pestle mesh, split in two
 	void  KeepShapes(Id a_id, std::vector<std::string> a_words);
 	std::vector<std::string> ShapeNames(Id a_id);  // its parts' names, lower case
+	struct ShapeBox
+	{
+		int         index = -1;
+		std::string name;  // lower case
+		hb::Vec3    lo, hi;  // in its own space
+	};
+	std::vector<ShapeBox> ShapeBoxes(Id a_id);  // each drawn part's box, once it's measured (else none)
 	// Draws only one part of a mesh split by its pieces: 1 the bowl, 2 the pestle (the game's mortar and pestle as one
 	// shape). Hidden until it's split; its bounds are the part's.
 	void  SetPart(Id a_id, int a_part);

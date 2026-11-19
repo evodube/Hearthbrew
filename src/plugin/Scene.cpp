@@ -33,6 +33,7 @@ namespace Scene
 			};
 			std::vector<Swap> swaps;
 			std::vector<std::string> hideShapes;
+			std::vector<ShapeBox>    shapeBoxes;  // each part's box, as last measured
 			std::vector<std::string> keepShapes;  // (when set: only the shapes whose names hold one of these)
 			// One part of a mesh split by its pieces (1 the bowl, 2 the pestle; 0 the whole): our own index buffers
 			// for each shape, holding only that part's triangles
@@ -604,11 +605,6 @@ namespace Scene
 			bool     all = true, any = false;
 			int      shapes = 0, noData = 0, index = -1;
 			std::string kinds;
-			struct ShapeBox
-			{
-				int      index;
-				hb::Vec3 lo, hi;
-			};
 			std::vector<ShapeBox> boxes;
 			RE::BSVisit::TraverseScenegraphGeometries(a_p.node.get(), [&](RE::BSGeometry* a_geo) {
 				++index;
@@ -641,7 +637,8 @@ namespace Scene
 				}
 				float rot[9], pos[3], sc;
 				Relative(a_p.node->world, a_geo->world, rot, pos, sc);
-				ShapeBox sb{ index, { 1e9, 1e9, 1e9 }, { -1e9, -1e9, -1e9 } };
+				ShapeBox sb{ index, a_geo->name.c_str() ? a_geo->name.c_str() : "", { 1e9, 1e9, 1e9 }, { -1e9, -1e9, -1e9 } };
+				std::transform(sb.name.begin(), sb.name.end(), sb.name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 				for (int c = 0; c < 8; ++c) {
 					const float v[3] = { (c & 1) ? mx[0] : mn[0], (c & 2) ? mx[1] : mn[1], (c & 4) ? mx[2] : mn[2] };
 					double      w[3];
@@ -666,6 +663,7 @@ namespace Scene
 				a_p.measured = true;
 				a_p.bmin = lo;
 				a_p.bmax = hi;
+				a_p.shapeBoxes = boxes;
 				// the flattest of its shapes (its height over its width): in a dish, the food lying in the bowl
 				a_p.flatIndex = -1;
 				a_p.fmin = lo;
@@ -1079,6 +1077,14 @@ namespace Scene
 			return RE::BSVisit::BSVisitControl::kContinue;
 		});
 		return n ? out : "no shapes at all";
+	}
+
+	std::vector<ShapeBox> ShapeBoxes(Id a_id)
+	{
+		if (!Valid(a_id) || !g_props[a_id].measured) {
+			return {};
+		}
+		return g_props[a_id].shapeBoxes;
 	}
 
 	std::vector<std::string> ShapeNames(Id a_id)

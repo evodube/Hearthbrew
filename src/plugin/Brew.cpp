@@ -174,6 +174,9 @@ namespace Brew
 			Scene::Id potGlass = -1, potFill = -1;
 			bool      vialPotion = false;
 			bool      potCorked = false;  // its own cork was found (a part named for it): hidden; the finished potion has it
+			int       potState = 0;       // 0 being measured, 1 its liquid drawn apart from its glass, 2 one piece (no liquid apart)
+			std::string potModel;
+			double    potLiqLo = 0.0, potLiqHi = 1.0;  // its liquid's bottom and top (its own space, z)
 			float     potScale = 1.0f;    // as it was fitted (the finished potion stands at the same size)
 			int vialLevel = 0;  // which of the vial's fill levels is showing (0: none)
 			// the brazier: its pan and post, the coals in the pan (one per lump), the charcoal waiting in its dish and
@@ -327,7 +330,7 @@ namespace Brew
 		Vec3   BellowsBodyAt() { return BellowsAt() + RotZ(BellowsYaw()).Rotate(Vec3{ -3.6, 0, 0.5 }); }
 		Vec3   TaperRestTip() { return { L::kTaperX + 4.8, L::kTaperY + 1.4, 0.15 }; }
 		constexpr double kTaperLen = 5.0;
-		constexpr double kTaperCarryZ = 4.6;  // the carried taper's end: about the candle's flame and over the pan
+		double TaperZ();  // the carried taper's end: at the height of the candle's flame (where you'd light it)
 		Vec3   ResultAt() { return { L::kVialAsideX, L::kVialAsideY, 0.0 }; }  // the finished potion: where the vial stands aside
 		Vec3   CorkAt() { return { L::kVialAsideX + 3.2, L::kVialAsideY - 1.5, 0.45 }; }
 		double FloorZ() { return L::kMortarFloor + 0.25; }
@@ -555,6 +558,8 @@ namespace Brew
 			lk.fx[3] = 0.35f;  // (glinting)
 		}
 
+		double TaperZ() { return CandleFlameAt().z; }
+
 		// The game's charcoal (a misc item: a lump, 000BFB09; else the stick, 00033760; else one by its name): its mesh
 		// for the lumps
 		std::string CharcoalModel()
@@ -628,55 +633,121 @@ namespace Brew
 		{
 			P.vialPotion = false;
 			P.potCorked = false;
+			P.potState = 0;
 			P.potGlass = P.potFill = -1;
 			auto* m = g_brew.potion ? g_brew.potion->As<RE::TESModel>() : nullptr;
-			const std::string model = m && m->GetModel() ? m->GetModel() : "";
-			if (model.empty() || !Config::Get().vialFromPotion) {
+			P.potModel = m && m->GetModel() ? m->GetModel() : "";
+			if (P.potModel.empty() || !Config::Get().vialFromPotion) {
 				return;
 			}
-			P.potGlass = Scene::Add(model);
-			P.potFill = Scene::Add(model);
-			if (P.potGlass < 0 || P.potFill < 0) {
-				spdlog::warn("Lab: the potion's own bottle ({}) didn't load; using ours", model);
-				Scene::Remove(P.potGlass);
-				Scene::Remove(P.potFill);
-				P.potGlass = P.potFill = -1;
+			P.potGlass = Scene::Add(P.potModel);
+			if (P.potGlass < 0) {
+				spdlog::warn("Lab: the potion's own bottle ({}) didn't load; using ours", P.potModel);
 				return;
 			}
 			Swaps(P.potGlass, g_brew.potion);
-			Swaps(P.potFill, g_brew.potion);
+			Scene::Hide(P.potGlass, true);
+			P.vialPotion = true;
+		}
+
+		// Once the potion's bottle is measured: its parts sorted into glass, cork and the liquid inside (by their names,
+		// else by where they are: the cork a small part on top, the liquid a part inside the glass reaching its bottom).
+		// With its liquid apart, the glass is drawn as it is and the liquid filled up inside it; else (one piece) the
+		// bottle's drawn as empty glass above the level and as itself below.
+		void SortPotionVial()
+		{
+			const auto boxes = Scene::ShapeBoxes(P.potGlass);
+			if (boxes.empty()) {
+				return;
+			}
+			Vec3 lo{ 1e9, 1e9, 1e9 }, hi{ -1e9, -1e9, -1e9 };
+			for (const auto& b : boxes) {
+				lo = { (std::min)(lo.x, b.lo.x), (std::min)(lo.y, b.lo.y), (std::min)(lo.z, b.lo.z) };
+				hi = { (std::max)(hi.x, b.hi.x), (std::max)(hi.y, b.hi.y), (std::max)(hi.z, b.hi.z) };
+			}
+			const double H = (std::max)(0.01, hi.z - lo.z), W = (std::max)(0.01, (std::max)(hi.x - lo.x, hi.y - lo.y));
 			static const char* kCork[] = { "cork", "stopper", "plug", "lid", "cap" };
-			static const char* kLiquid[] = { "liquid", "fluid", "content", "inner", "water", "juice", "fill" };
-			std::vector<std::string> cork, inside;
+			static const char* kLiquid[] = { "liquid", "fluid", "content", "inner", "water", "juice", "fill", "potion_l" };
+			auto named = [](const std::string& n, const char* const* a_ws, int a_n) {
+				for (int k = 0; k < a_n; ++k) {
+					if (n.find(a_ws[k]) != std::string::npos) {
+						return true;
+					}
+				}
+				return false;
+			};
+			std::vector<std::string> cork, liquid;
 			std::string              names;
-			for (const auto& n : Scene::ShapeNames(P.potGlass)) {
-				names += "'" + n + "' ";
-				for (const char* w : kCork) {
-					if (n.find(w) != std::string::npos) {
-						cork.push_back(n);
-						break;
+			const Scene::ShapeBox*   liq = nullptr;
+			for (const auto& b : boxes) {
+				names += fmt::format("'{}' ({:.1f}..{:.1f}) ", b.name, b.lo.z, b.hi.z);
+				const double w = (std::max)(b.hi.x - b.lo.x, b.hi.y - b.lo.y);
+				if (named(b.name, kCork, 5) || (b.lo.z > lo.z + 0.82 * H && w < 0.6 * W)) {
+					cork.push_back(b.name);
+					continue;
+				}
+				bool inside = named(b.name, kLiquid, 8);
+				if (!inside && b.lo.z < lo.z + 0.35 * H && w > 0.3 * W) {
+					// held inside another part (the glass), a little in from it all round
+					for (const auto& o : boxes) {
+						const double e = 0.005 * W;
+						if (&o != &b && o.lo.x <= b.lo.x + e && o.lo.y <= b.lo.y + e && o.lo.z <= b.lo.z + e && o.hi.x >= b.hi.x - e &&
+							o.hi.y >= b.hi.y - e && o.hi.z >= b.hi.z - e && (o.hi.x - o.lo.x) > (b.hi.x - b.lo.x) * 1.01) {
+							inside = true;
+						}
 					}
 				}
-				for (const char* w : kLiquid) {
-					if (n.find(w) != std::string::npos) {
-						inside.push_back(n);
-						break;
+				if (inside && !liq) {
+					liq = &b;
+					liquid.push_back(b.name);
+				}
+			}
+			// names good to hide or keep by: not empty, and no other part's name holding them
+			auto clean = [&](const std::vector<std::string>& a_ns) {
+				for (const auto& n : a_ns) {
+					if (n.empty()) {
+						return false;
+					}
+					int holders = 0;
+					for (const auto& b : boxes) {
+						holders += b.name.find(n) != std::string::npos ? 1 : 0;
+					}
+					if (holders > 1) {
+						return false;
 					}
 				}
+				return true;
+			};
+			if (!clean(cork)) {
+				cork.clear();
 			}
 			P.potCorked = !cork.empty();
-			std::vector<std::string> glassHides = cork;
-			glassHides.insert(glassHides.end(), inside.begin(), inside.end());
-			if (!glassHides.empty()) {
-				Scene::HideShapes(P.potGlass, glassHides);
+			if (liq && clean(liquid)) {
+				P.potState = 1;
+				P.potLiqLo = liq->lo.z;
+				P.potLiqHi = liq->hi.z;
+				std::vector<std::string> hides = cork;
+				hides.insert(hides.end(), liquid.begin(), liquid.end());
+				Scene::HideShapes(P.potGlass, hides);
+				P.potFill = Scene::Add(P.potModel);
+				Swaps(P.potFill, g_brew.potion);
+				Scene::KeepShapes(P.potFill, liquid);
+			} else {
+				P.potState = 2;
+				P.potLiqLo = lo.z;
+				P.potLiqHi = lo.z + H * 0.8;
+				if (!cork.empty()) {
+					Scene::HideShapes(P.potGlass, cork);
+				}
+				P.potFill = Scene::Add(P.potModel);
+				Swaps(P.potFill, g_brew.potion);
+				if (!cork.empty()) {
+					Scene::HideShapes(P.potFill, cork);
+				}
 			}
-			if (!cork.empty()) {
-				Scene::HideShapes(P.potFill, cork);
-			}
-			Scene::Hide(P.potGlass, true);
 			Scene::Hide(P.potFill, true);
-			P.vialPotion = true;
-			spdlog::info("Lab: the vial is the potion's own bottle, {} (parts {}; {} cork, {} inside)", model, names, cork.size(), inside.size());
+			spdlog::info("Lab: the vial is the potion's own bottle, {}: parts {}; cork {}, liquid {}", P.potModel, names,
+				cork.empty() ? "none" : cork.front(), P.potState == 1 ? liquid.front() : "not apart (drawn as one piece)");
 		}
 
 		void BuildLab()
@@ -1207,7 +1278,7 @@ namespace Brew
 			if (NearScreen(TaperRestTip() - Vec3{ 2.4, 0.7, 0 }, mx, my, 2.6, 22.0f)) {
 				g_hold = Hold::Taper;
 				g_taperHeld = 0.0;
-				g_carry = TaperRestTip() + Vec3{ 0, 0, kTaperCarryZ };
+				g_carry = TaperRestTip() + Vec3{ 0, 0, TaperZ() };
 				return;
 			}
 			if (NearScreen(CoalsAt() + Vec3{ 0, 0, 1.0 }, mx, my, L::kDishR + 0.6, 30.0f)) {
@@ -1490,8 +1561,8 @@ namespace Brew
 				}
 				break;
 			case Hold::Taper:
-				if (OnPlane(mx, my, kTaperCarryZ, x, y)) {
-					g_carry = { x, y, kTaperCarryZ };
+				if (OnPlane(mx, my, TaperZ(), x, y)) {
+					g_carry = { x, y, TaperZ() };
 				}
 				break;
 			case Hold::Juicer:
@@ -2463,37 +2534,62 @@ namespace Brew
 				Scene::Place(P.cork, CorkAt(), RotY(kPi * 0.5) * RotZ(0.3), 1.0f);
 			}
 			if (g_phase != Phase::Result && P.vialPotion) {
-				// the potion's own bottle: the empty glass above the level, the potion itself below it (cut flat across
-				// at the level, its surface the brew's colour); its own cork left off (the finished potion wears it)
+				// the potion's own bottle: its glass as it is and its liquid filled up inside it to the level (cut flat
+				// across, the surface the brew's colour); or, in one piece, empty glass above the level and the bottle
+				// below. Its own cork is left off (the finished potion wears it).
 				Scene::Hide(P.vial, true);
 				Scene::Hide(P.vialCollar, true);
 				Scene::Hide(P.vialLiquid, true);
 				Pose p;
-				if (FitBox(P.potGlass, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
+				if (P.potState == 0) {
+					Vec3 mn, mx;
+					if (Scene::Bounds(P.potGlass, mn, mx)) {
+						SortPotionVial();
+					}
+				} else if (FitBox(P.potGlass, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
 					P.potScale = p.s;
 					Apply(P.potGlass, p);
-					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads), 0.0, 1.0);
+					// a clean heart fills it to about four fifths
+					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads) * 0.85, 0.0, 0.95);
 					const double cloud = g_flask->InVial() > 0.0 ? Clamp(g_flask->CutInVial() / g_flask->InVial() * 2.5, 0.0, 1.0) : 0.0;
-					const float  level = static_cast<float>(g_vialAt.z + L::kVialH * (0.04 + 0.94 * fill));
-					auto&        gl = Scene::LookOf(P.potGlass);
-					gl.alpha = 0.32f;  // empty glass: its colour left out, what's behind and in it shows
-					gl.lift[0] = 0.78f, gl.lift[1] = 0.82f, gl.lift[2] = 0.84f, gl.lift[3] = 0.7f;
+					Vec3         gmn, gmx;
+					Scene::Bounds(P.potGlass, gmn, gmx);
+					const double base = p.pos.z + gmn.z * p.s;  // (the glass's bottom on the bench)
+					const double z0 = p.pos.z + P.potLiqLo * p.s, z1 = p.pos.z + P.potLiqHi * p.s;
+					const float  level = static_cast<float>(z0 + (z1 - z0) * fill);
+					(void)base;
+					auto& gl = Scene::LookOf(P.potGlass);
+					std::memset(gl.clips, 0, sizeof(gl.clips));
 					gl.shadow = false;
 					gl.occludes = false;
-					std::memset(gl.clips, 0, sizeof(gl.clips));
-					const bool any = fill >= 0.02;
+					if (P.potState == 2) {
+						gl.alpha = 0.32f;  // empty glass above the level: its colour left out, what's behind it shows
+						gl.lift[0] = 0.78f, gl.lift[1] = 0.82f, gl.lift[2] = 0.84f, gl.lift[3] = 0.7f;
+					} else {
+						gl.alpha = 1.0f;  // (its own glass, see-through as its maker made it)
+						gl.lift[3] = 0.0f;
+					}
+					const bool any = fill >= 0.015 && P.potFill >= 0;
 					if (any) {
-						gl.clips[0][2] = -1.0f, gl.clips[0][3] = -level;  // (below the level: the potion's, not the glass)
+						if (P.potState == 2) {
+							gl.clips[0][2] = -1.0f, gl.clips[0][3] = -level;  // (below the level: the bottle's own)
+						}
 						Apply(P.potFill, p);
 						auto& fl = Scene::LookOf(P.potFill);
 						std::memset(fl.clips, 0, sizeof(fl.clips));
 						fl.clips[0][2] = 1.0f, fl.clips[0][3] = level;
-						for (int c = 0; c < 3; ++c) {
-							fl.flesh[c] = static_cast<float>(g_brew.colour[c] + (0.8 - g_brew.colour[c]) * cloud * 0.6);
-							fl.lift[c] = 0.8f;
+						if (P.potState == 1) {
+							// the liquid's surface, flat across it at the level, a shade darker than the brew
+							for (int c = 0; c < 3; ++c) {
+								fl.flesh[c] = static_cast<float>((g_brew.colour[c] + (0.8 - g_brew.colour[c]) * cloud * 0.6) * 0.7);
+							}
+							fl.flesh[3] = 1.0f;
+						} else {
+							fl.flesh[3] = 0.0f;
 						}
-						fl.flesh[3] = 1.0f;  // (the surface: the cut across it)
+						fl.lift[0] = fl.lift[1] = fl.lift[2] = 0.8f;
 						fl.lift[3] = static_cast<float>(cloud * 0.35);  // muddied by the cloudy runs let in
+						fl.shadow = false;
 						fl.occludes = false;
 					} else {
 						Scene::Hide(P.potFill, true);
