@@ -1106,6 +1106,22 @@ namespace Brew
 			Scene::Place(P.bellowsBase, BellowsAt(), RotZ(BellowsYaw()), 1.0f);
 			P.taper = Ours("Taper");
 			g_fireSpell = FireSpell(g_fireCost);
+			// the game's alchemy lab you're at: its mesh and its parts, for the log (to take its apparatus and candles from)
+			if (auto* pc = RE::PlayerCharacter::GetSingleton()) {
+				if (auto furn = pc->GetOccupiedFurniture().get(); furn && furn->GetBaseObject()) {
+					auto* m = furn->GetBaseObject()->As<RE::TESModel>();
+					const std::string model = m && m->GetModel() ? m->GetModel() : "";
+					if (!model.empty()) {
+						const auto id = Scene::Add(model);
+						std::string names;
+						for (const auto& n : Scene::ShapeNames(id)) {
+							names += "'" + n + "' ";
+						}
+						spdlog::info("Lab: at the game's alchemy lab {} ({:08X}): its parts {}", model, furn->GetBaseObject()->GetFormID(), names);
+						Scene::Remove(id);
+					}
+				}
+			}
 			P.stand = Ours("Stand");
 			Scene::Place(P.stand, {}, {}, 1.0f);
 			P.liquid = Ours("Liquid");
