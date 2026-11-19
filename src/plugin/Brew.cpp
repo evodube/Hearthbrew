@@ -185,7 +185,7 @@ namespace Brew
 			// water in the flask (and the bulb); the distillate in the retort; the coals' glow in the burner. Our plinth
 			// under it, the flask's stopper, the burner's air vent
 			Scene::Id app = -1, appWater = -1, appDrip = -1, appGlow = -1, plinth = -1, stopper = -1, damper = -1;
-			Scene::Id glassTeal = -1, glassGreen = -1, crate = -1, baseTop = -1;  // (our fine glass in the game's coarse glass's place)
+			Scene::Id glassTeal = -1, glassGreen = -1, crate = -1, baseTop = -1, grate = -1, grateGlow = -1;  // (our fine glass in the game's coarse glass's place)
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
 					  slop = -1, vial = -1, vialCollar = -1, vialLiquid = -1, cork = -1, result = -1;
 			// The vial as the very potion being brewed: its own mesh (whatever mod replaced it), twice - the empty
@@ -354,11 +354,18 @@ namespace Brew
 		Vec3   MouthAt() { return { L::kFlaskX, L::kFlaskY, L::kNeckTop }; }
 		Vec3   SpoutAt() { return { L::kSpoutX, L::kSpoutY, L::kSpoutZ - 0.4 }; }
 		Vec3   VialUnderAt() { return { L::kSpoutX, L::kSpoutY, 0.0 }; }
+		// the slop bowl: under the beak too, nudged out a little from the base (clear of it; the drips still land in it)
+		Vec3   SlopAt()
+		{
+			const double dx = L::kSpoutX - L::kBaseX, dy = L::kSpoutY - L::kBaseY, d = std::hypot(dx, dy);
+			return { L::kSpoutX + dx / d * 0.35, L::kSpoutY + dy / d * 0.35, 0.0 };
+		}
 		double PanZ() { return L::kPanLow + (L::kPanHigh - L::kPanLow) * g_brazier.Height(); }
 		Vec3   PanAt() { return { L::kBurnerX, L::kBurnerY, PanZ() }; }
 		Vec3   CoalTopAt() { return PanAt() + Vec3{ 0, 0, L::kCoalZ }; }
 		// the burner's air vent: a brass slide on the front of its pot, moved along it (open: more heat)
 		// (on the pot's front right, clear of the grate the bellows blow into: slid round it)
+		constexpr double kGrateT = 0.08;     // the coals' grate: its thickness (the coals lie on its top, at PanAt)
 		constexpr double kDamperA = 0.6435;  // its turn about the burner: facing (0.6, -0.8)
 		Vec3   HandleAt()
 		{
@@ -1161,9 +1168,9 @@ namespace Brew
 					*id = Ours(id == &P.glassTeal ? "GlassTeal" : "GlassGreen");
 					Scene::Place(*id, at, {}, sc);
 					auto& gl = Scene::LookOf(*id);
-					gl.alpha = 0.3f;
+					// fine clear glass, faintly tinted (deeper at its edges, where the eye looks through more of it)
 					const bool teal = id == &P.glassTeal;
-					gl.lift[0] = teal ? 0.3f : 0.32f, gl.lift[1] = teal ? 0.66f : 0.6f, gl.lift[2] = teal ? 0.64f : 0.3f, gl.lift[3] = 0.4f;
+					gl.glass[0] = teal ? 0.80f : 0.84f, gl.glass[1] = teal ? 0.95f : 0.94f, gl.glass[2] = teal ? 0.93f : 0.82f, gl.glass[3] = 1.0f;
 					gl.shadow = false;
 					gl.occludes = false;
 					gl.unshadowed = true;
@@ -1193,19 +1200,21 @@ namespace Brew
 					bl.clips[0][2] = 1.0f, bl.clips[0][3] = static_cast<float>(L::kPlinthH + 0.03);
 					bl.clips[1][2] = -1.0f, bl.clips[1][3] = static_cast<float>(-(L::kBaseFoot - 0.03));
 				}
-				// the bellows' crate, on the base under them (their nozzle in the burner's grate)
-				P.crate = Ours("Crate");
+				// the bellows' stand: a wrought-iron cradle on splayed legs, on the base (their nozzle in the burner's grate)
+				P.crate = Ours("BellowsStand");
 				Scene::Place(P.crate, BellowsBodyAt() - Vec3{ 0, 0, BellowsBodyAt().z - L::kPlinthH }, RotZ(BellowsYaw()), 1.0f);
-				Scene::Stretch(P.crate, 4.2f, 2.6f, static_cast<float>(L::kBellowsZ - L::kPlinthH));
-				auto& cl = Scene::LookOf(P.crate);
-				cl.tint[0] = 0.55f, cl.tint[1] = 0.45f, cl.tint[2] = 0.36f;  // (dark, old wood)
+				// the coals' grate, on top of the burner: an iron grid, the air coming up through its holes; a glow under it
+				P.grate = Ours("CoalGrate");
+				P.grateGlow = Ours("GrateGlow");
+				Scene::LookOf(P.grateGlow).unshadowed = true;
+				Scene::LookOf(P.grateGlow).shadow = false;
 				P.stopper = Ours("Stopper");
 				P.damper = Ours("Damper");
 			}
 			// the slop dish under the spout, and the vial (the potion's own bottle)
 			P.slop = KitAdd(Kit::Role::Slop);
 			// (low, so the vial stands up out of it)
-			Settle(P.slop, Kit::Role::Slop, VialUnderAt(), { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 2.2 }, 0.0, false, VialUnderAt());
+			Settle(P.slop, Kit::Role::Slop, SlopAt(), { 2 * L::kSlopR + 1.0, 2 * L::kSlopR + 1.0, 2.2 }, 0.0, false, SlopAt());
 			// the vial: an empty one of the game's if there is one; and its cork, on the bench beside it
 			P.vial = KitAdd(Kit::Role::Vial);
 			Scene::Hide(P.vial, true);
@@ -3064,6 +3073,13 @@ namespace Brew
 				const float g[4] = { 1.0f, 0.42f, 0.1f, static_cast<float>(0.25 * glow) };
 				sp.push_back(Sprite(fz + Vec3{ 0, 0, 0.4 }, static_cast<float>(2.4 + 2.0 * glow), g, Render3D::Sprite::Kind::Glow));
 				Scene::SetFire(fz + Vec3{ 0, 0, 0.6 }, static_cast<float>(0.3 + 0.55 * glow));
+				// a pump of the bellows: the air up through the grate's holes, sparks rising off the coals
+				if (g_clock - g_pumpT < 0.5 && Hash(static_cast<int>(g_clock * 30.0), 21) < 0.5) {
+					const int   h = static_cast<int>(g_clock * 30.0);
+					const float ec[4] = { 1.0f, 0.6f, 0.18f, 1.0f };
+					const double a = Hash(h, 22) * 6.283, r = Hash(h, 23) * L::kPanR * 0.7;
+					Spray(PanAt() + Vec3{ std::cos(a) * r, std::sin(a) * r, 0.2 }, 1, ec, 0.4, 2.6, 0.035f, -4.0, false, Render3D::Sprite::Kind::Ember, 1.0);
+				}
 				if (Hash(static_cast<int>(g_clock * 7.0), 9) < 0.15 * glow) {
 					const float ec[4] = { 1.0f, 0.55f, 0.15f, 1.0f };
 					Spray(fz + Vec3{ (Hash(static_cast<int>(g_clock * 7.0), 10) - 0.5) * 2.0, 0, 0.2 }, 1, ec, 0.3, 1.6, 0.04f, -5.0, false, Render3D::Sprite::Kind::Ember, 1.2);
@@ -3208,6 +3224,17 @@ namespace Brew
 				const Vec3   at = rest * (1.0 - k) + seat * k + Vec3{ 0, 0, std::sin(k * kPi) * 3.0 };
 				Scene::Place(P.stopper, at, Quat::Nlerp(RotZ(0.4) * RotY(kPi * 0.5) * Quat{}, Quat{}, k), 1.0f);
 				Scene::Place(P.damper, HandleAt(), RotZ(kDamperA), 1.0f);
+				// the coals' grate, the coals on it; under it, their glow through its holes (brighter as the air's blown)
+				Scene::Place(P.grate, PanAt() - Vec3{ 0, 0, kGrateT }, {}, 1.0f);
+				Scene::Place(P.grateGlow, PanAt() - Vec3{ 0, 0, kGrateT + 0.3 }, {}, 1.0f);
+				{
+					const double gw = g_brazier.Lit() ? Clamp(g_brazier.Glow(), 0.0, 1.5) : 0.0;
+					const double pumped = Clamp(1.0 - (g_clock - g_pumpT) / 0.9, 0.0, 1.0);
+					const double e = gw * (0.75 + 0.25 * std::sin(g_clock * 5.3)) * (1.0 + 0.8 * pumped);
+					auto& lg = Scene::LookOf(P.grateGlow);
+					lg.emissive[0] = static_cast<float>(2.4 * e), lg.emissive[1] = static_cast<float>(0.7 * e), lg.emissive[2] = static_cast<float>(0.12 * e);
+					Scene::Hide(P.grateGlow, gw <= 0.01);
+				}
 				Scene::Hide(P.appGlow, !g_brazier.Lit() || g_brazier.Glow() < 0.15);
 			}
 			// ---- the vial: under the spout or aside (stood up to the vial's height); its cork lying by
@@ -3509,7 +3536,7 @@ namespace Brew
 				return "Slide the burner's air vent open for more heat, shut for less";
 			}
 			if (g_hold == Hold::Coal) {
-				return "Over the burner's cage (the clay pot under the flask): let go to drop it in";
+				return "Over the grate on top of the burner, under the flask: let go to drop it on";
 			}
 			if (g_hold == Hold::Taper) {
 				return g_taperLit ? (g_brazier.Lit() ? "The coals are lit: let go to put the taper down" : "Hold the lit taper over the coals in the pan") :
@@ -3584,7 +3611,7 @@ namespace Brew
 			}
 			if (!f.AllIn() && f.Temp() < hb::Flask::kSimmerLo - 0.05 && !anyRack) {
 				if (g_brazier.Coals() == 0) {
-					return "Drag a few lumps of charcoal from the dish into the burner's cage (the clay pot under the flask)";
+					return "Drag a few lumps of charcoal from the dish onto the grate on top of the burner (under the flask)";
 				}
 				if (!g_brazier.Lit()) {
 					return g_fireSpell ? fmt::format("Light the coals: cast {} at them, or light the taper at the candle", g_fireSpell->GetName()) :
@@ -3915,7 +3942,7 @@ namespace Brew
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
 				"Berries and grapes are juiced: drag them into the juicing bowl, crush them with its own pestle, and tip the juice into a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
-				"Heat: drag lumps of charcoal into the burner's cage (the clay pot under the flask) and light them, by casting a fire spell at them or with the taper (hold its end in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare. The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
+				"Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, by casting a fire spell at them or with the taper (hold its end in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
 				"Distil: click the stopper lying by the burner to seal the flask, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
@@ -4097,7 +4124,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "Stopper", "GlassTeal", "GlassGreen", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Brazier", "BrazierPost", "Plinth", "Damper", "Crate", "BellowsStand", "CoalGrate", "GrateGlow", "Stopper", "GlassTeal", "GlassGreen", "Coal", "BellowsBase", "BellowsTop", "BellowsLeather", "Taper", "Board", "Knife", "Hull", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialCollar", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 1; k <= 16; ++k) {

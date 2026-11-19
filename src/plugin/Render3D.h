@@ -60,6 +60,7 @@ namespace Render3D
 		float fx[4]{};                 // lumps (unkneaded dough), flour dusted on, crust (blistered, uneven), wet glisten
 		float spot[4]{};               // where the flour is (middle, radius; 0: all over)
 		float fx2[4]{};                // a liquid's surface rippling, fat glinting on it
+		float glass[4]{};              // fine glass (drawn last, far wall then near): rgb its tint, w on
 	};
 
 	struct Sprite

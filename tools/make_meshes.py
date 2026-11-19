@@ -683,6 +683,53 @@ def lab():
     crate = Mesh()
     crate.box(-0.5, 0.5, -0.5, 0.5, 0.0, 1.0, uscale=None)
     nif("Crate", [("Crate", crate, "board", WOOD_S)])
+    # the bellows' stand: a wrought-iron cradle (two rails and two cross bars) on four splayed legs with round feet, a
+    # stretcher round them low down; its top's middle over the origin, kBellowsZ - kPlinthH up (the bellows' bottom),
+    # long along x (the bellows)
+    sh = L["kBellowsZ"] - ph
+    stand = Mesh()
+    rx, ry, bt = 1.85, 0.85, 0.11
+    for y in (-ry, ry):
+        stand.box(-rx - 0.25, rx + 0.25, y - 0.06, y + 0.06, sh - bt, sh, uscale=2.0)  # the rails
+    for x in (-rx, rx):
+        stand.box(x - 0.06, x + 0.06, -ry - 0.06, ry + 0.06, sh - bt - 0.004, sh - 0.004, uscale=2.0)  # the cross bars
+    feet = {}
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            top = (sx * rx, sy * ry, sh - bt * 0.5)
+            foot = (sx * (rx + 0.35), sy * (ry + 0.35), 0.1)
+            feet[(sx, sy)] = foot
+            stand.cylinder(top, foot, 0.075, 10)
+            stand.cylinder((foot[0], foot[1], 0.0), (foot[0], foot[1], 0.1), 0.17, 12)
+            # a curl at the top of each leg, over the rail's end
+            stand.cylinder((sx * (rx + 0.25), sy * ry, sh - bt * 0.5), (sx * (rx + 0.25), sy * ry, sh + 0.16), 0.07, 8)
+    zs = sh * 0.3
+    def leg_at(sx, sy, z):
+        t = (z - 0.1) / (sh - bt * 0.5 - 0.1)
+        f = feet[(sx, sy)]
+        return (f[0] + (sx * rx - f[0]) * t, f[1] + (sy * ry - f[1]) * t, z)
+    for a, b in (((-1, -1), (1, -1)), ((-1, 1), (1, 1)), ((-1, -1), (-1, 1)), ((1, -1), (1, 1))):
+        stand.cylinder(leg_at(*a, zs), leg_at(*b, zs), 0.05, 8)
+    nif("BellowsStand", [("Stand", stand, "iron", IRON_S)])
+
+    # the coals' grate, on top of the burner: an iron ring and a grid of thin bars (small square holes the air comes
+    # up through), kGrateT thick, its bottom's middle at the origin; and a dark disk under it, glowing as the coals burn
+    gr, gt, pitch, bw = 1.2, 0.08, 0.2, 0.065
+    grate = Mesh()
+    grate.lathe([(gr - 0.13, 0.0), (gr, 0.0), (gr, gt + 0.03), (gr - 0.13, gt + 0.03), (gr - 0.13, 0.0)], 48, urep=2.0)
+    n = int(gr / pitch)
+    for k in range(-n, n + 1):
+        c = k * pitch
+        if abs(c) >= gr - 0.1:
+            continue
+        hl = math.sqrt((gr - 0.08) ** 2 - c * c)
+        grate.box(c - bw / 2, c + bw / 2, -hl, hl, 0.0, gt, uscale=2.0)
+        grate.box(-hl, hl, c - bw / 2, c + bw / 2, 0.003, gt - 0.003, uscale=2.0)
+    nif("CoalGrate", [("Grate", grate, "iron", IRON_S)])
+    glow = Mesh()
+    glow.lathe([(0.0, 0.0), (gr - 0.05, 0.0)], 32)
+    nif("GrateGlow", [("Glow", glow, "soot", MATTE_S)])
+
     damper = Mesh()
     damper.box(-0.7, 0.7, -0.08, 0.0, -0.3, 0.3, uscale=1.0)
     damper.cylinder((0, 0, 0), (0, -0.35, 0), 0.16, 10)

@@ -59,6 +59,7 @@ cbuffer Object : register(b1)
 	float4 fx;          // x lumps (dough not yet kneaded), y flour dusted on, z crust (blistered, unevenly browned), w wet glisten
 	float4 spot;        // where flour's dusted (the board round the dough): middle, radius
 	float4 fx2;         // x a liquid's surface rippling (by how hard it boils), y fat glinting on it
+	float4 glass;       // fine glass: rgb its tint; w 1 its far wall (seen through it, from inside), 2 its near wall
 };
 cbuffer Sprite : register(b3)
 {
@@ -443,11 +444,70 @@ float4 Shade(VSOut i, bool cut, float3 q, float3 cn)
 	return float4(col * alpha, alpha);
 }
 
+)"
+R"(
+// Fine glass, as the game's potion bottles are: clear, barely dimming what's behind it; the room reflected in it, more
+// as it turns from the eye (Fresnel), with the key light and the fire as small hard glints; its tint deepening where
+// the eye looks through more of it, at its edges. Its far wall is drawn first (seen from inside, dimmer), then its near.
+float3 GlassEnv(float3 R, float3 p)
+{
+	// a dim warm room: the floor dark below, the ceiling's soft light above
+	float3 c = lerp(ground.rgb * 0.35, sky.rgb * 1.5, smoothstep(-0.4, 0.7, R.z));
+	// the key light as a bright window, soft-edged, a broad bloom round it
+	float k = dot(R, keyDir.xyz);
+	c += keyColor.rgb * (smoothstep(0.9, 0.975, k) * 3.5 + pow(saturate(k), 6) * 0.35);
+	// a tall pale strip on the other side (a second window): the long streak down a glass's side
+	float3 fd = normalize(float3(-keyDir.y, keyDir.x, 0.15));
+	float  f = dot(R, fd);
+	c += sky.rgb * smoothstep(0.955, 0.99, f) * smoothstep(-0.3, 0.2, R.z) * 2.2;
+	// the fire's warm glow
+	float3 toF = firePos.xyz - p;
+	float  df = length(toF);
+	c += fireColor.rgb * pow(saturate(dot(R, toF / max(df, 1e-3))), 12) * saturate(1.3 - df / max(firePos.w, 1e-3)) * 1.6;
+	return c;
+}
+
+float4 Glass(VSOut i)
+{
+	float3 N = normalize(i.n), V = normalize(camPos.xyz - i.wpos);
+	float  side = dot(N, V);
+	bool   far = side < 0;
+	if (glass.w < 1.5 ? !far : far) discard;
+	if (far) N = -N;
+	float  nv = saturate(abs(side));
+	float  F = 0.04 + 0.96 * pow(1 - nv, 5);
+	float3 R = reflect(-V, N);
+	float3 env = GlassEnv(R, i.wpos);
+	// how much glass the eye looks through: a little face on, a lot at the edges
+	float  path = 1.0 / max(nv, 0.12);
+	float3 tr = pow(saturate(glass.rgb), path * 0.55);
+	float  t = dot(tr, float3(0.3333, 0.3333, 0.3334));
+	float  a = saturate(1 - (1 - F) * t);
+	// hard glints: the key light and the fire
+	float3 L = keyDir.xyz;
+	float3 H = normalize(L + V);
+	float3 toF = firePos.xyz - i.wpos;
+	float  df = length(toF);
+	float3 Lf = toF / max(df, 1e-3);
+	float3 Hf = normalize(Lf + V);
+	float  att = pow(saturate(1 - df / max(firePos.w, 1e-3)), 2);
+	float3 glint = keyColor.rgb * pow(saturate(dot(N, H)), 700) * 40 * saturate(dot(N, L) * 4) + fireColor.rgb * att * pow(saturate(dot(N, Hf)), 300) * 18;
+	// the light caught in the glass's own colour (thicker at its edges)
+	float3 hemi = lerp(ground.rgb, sky.rgb, N.z * 0.5 + 0.5);
+	float3 body = Lin(glass.rgb) * (hemi * 0.8 + keyColor.rgb * 0.15) * (1 - t) * 0.6;
+	float  w = far ? 0.4 : 1.0;
+	float3 col = (env * F + glint) * w + body;
+	return float4(col, a * (far ? 0.55 : 1.0));
+}
+
 float4 PSMain(VSOut i) : SV_Target
 {
 	if (Clipped(i.wpos)) discard;
+	if (glass.w > 0.5) return Glass(i);
 	return Shade(i, false, i.wpos, 0);
 }
+)"
+R"(
 
 // A cut piece's solid, drawn on a box round it: the eye's ray against the piece exactly - its cuts (planes) and the
 // thing's own rounded shape (an ellipsoid) - so a piece from the middle is a solid cube however hollow the mesh is.
@@ -728,6 +788,7 @@ float4 PSComposite(FSOut i) : SV_Target
 			float         fx[4];
 			float         spot[4];
 			float         fx2[4];
+			float         glass[4];
 		};
 		struct CBSprite
 		{
@@ -790,6 +851,7 @@ float4 PSComposite(FSOut i) : SV_Target
 		ID3D11SamplerState* g_smpShadow = nullptr;
 		ID3D11SamplerState* g_smpClamp = nullptr;
 		ID3D11RasterizerState*   g_rsNoCull = nullptr;
+		float                    g_glassSide = 0.0f;  // which of the glass's walls is being drawn (1 far, 2 near)
 		ID3D11RasterizerState*   g_rsShadow = nullptr;
 		ID3D11DepthStencilState* g_dsOn = nullptr;
 		ID3D11DepthStencilState* g_dsRead = nullptr;
@@ -1803,6 +1865,10 @@ float4 PSComposite(FSOut i) : SV_Target
 			std::memcpy(ob.fx, it.fx, sizeof(ob.fx));
 			std::memcpy(ob.spot, it.spot, sizeof(ob.spot));
 			std::memcpy(ob.fx2, it.fx2, sizeof(ob.fx2));
+			std::memcpy(ob.glass, it.glass, sizeof(ob.glass));
+			if (it.glass[3] > 0.5f) {
+				ob.glass[3] = g_glassSide;
+			}
 			ob.hollow2[0] = it.hollowDepth;
 			Upload(c, g_cbObject, ob);
 			return true;
@@ -1844,8 +1910,8 @@ float4 PSComposite(FSOut i) : SV_Target
 				c->OMSetBlendState(a_blend ? g_bsPremul : g_bsOpaque, nullptr, 0xFFFFFFFF);
 				c->OMSetDepthStencilState(a_blend ? g_dsRead : g_dsOn, 0);
 				for (const auto& it : g_frame.items) {
-					if (it.blend != a_blend || it.flesh[3] > 3.5f || !bindMesh(it)) {
-						continue;  // (a cut piece's face is drawn after, with its stencil)
+					if (it.blend != a_blend || it.flesh[3] > 3.5f || it.glass[3] > 0.5f || !bindMesh(it)) {
+						continue;  // (a cut piece's face is drawn after, with its stencil; the glass last of all)
 					}
 					ID3D11ShaderResourceView* t[4] = { it.diffuse, it.normal, it.env, it.envMask };
 					c->PSSetShaderResources(0, 4, t);
@@ -1888,6 +1954,20 @@ float4 PSComposite(FSOut i) : SV_Target
 			}
 			c->PSSetShader(g_ps, nullptr, 0);
 			drawPass(true);
+			// the glass, over all else: every far wall, then every near wall
+			c->OMSetBlendState(g_bsPremul, nullptr, 0xFFFFFFFF);
+			c->OMSetDepthStencilState(g_dsRead, 0);
+			for (const float sideNo : { 1.0f, 2.0f }) {
+				g_glassSide = sideNo;
+				for (const auto& it : g_frame.items) {
+					if (it.glass[3] <= 0.5f || !bindMesh(it)) {
+						continue;
+					}
+					c->PSSetShader(g_ps, nullptr, 0);
+					c->DrawIndexed(it.indexCount, 0, 0);
+				}
+			}
+			g_glassSide = 0.0f;
 			// the sprites: soft ones first (steam, smoke, bubbles, salt), then the light (fire, embers, glow) on top
 			if (!g_frame.sprites.empty()) {
 				c->IASetInputLayout(nullptr);

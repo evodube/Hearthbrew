@@ -73,8 +73,9 @@ namespace hb
 		constexpr double kAppX = 21.0 - 25.0 * kAppScale, kAppY = 3.2 - 95.0 * kAppScale, kAppZ = kPlinthH - 65.9 * kAppScale;
 		constexpr double kBaseX = 21.8, kBaseY = 5.2, kBaseR = 12.8;  // the round stone base it stands on
 		// the base's top: the game's alchemy table's own round top (its stone, its inlaid star), kBaseScale of its size, its
-		// top (the mesh's z 66, its middle at 0, 70.8) at kPlinthH; under it a short foot of ours
-		constexpr double kBaseScale = kBaseR / 60.0, kBaseFoot = kPlinthH - 12.0 * kBaseScale;
+		// top (the mesh's z 66, its middle at 0, 70.8) at kPlinthH; under it a short foot of ours. Its stone (52.5 across
+		// the middle, in the mesh) out to the foot's edge
+		constexpr double kBaseScale = (kBaseR - 0.45) / 52.5, kBaseFoot = kPlinthH - 12.0 * kBaseScale;
 		// the burner (its middle, its pot's top where the coals lie inside its cage)
 		constexpr double kBurnerX = kAppX + 7.85 * kAppScale, kBurnerY = kAppY + 111.95 * kAppScale, kFlameZ = kAppZ + 92.0 * kAppScale;
 		constexpr double kPanR = 1.25, kPanLow = kFlameZ - 0.2, kPanHigh = kPanLow, kCoalZ = 0.3;  // (the coals, inside the cage)

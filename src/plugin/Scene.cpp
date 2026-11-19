@@ -1557,6 +1557,12 @@ namespace Scene
 				std::memcpy(it.fx, lk.fx, sizeof(it.fx));
 				std::memcpy(it.spot, lk.spot, sizeof(it.spot));
 				std::memcpy(it.fx2, lk.fx2, sizeof(it.fx2));
+				std::memcpy(it.glass, lk.glass, sizeof(it.glass));
+				if (lk.glass[3] > 0.5f) {
+					it.blend = true;
+					it.test = false;
+					it.shadow = false;
+				}
 				if (lk.alpha < 0.999f) {
 					it.alpha = lk.alpha;
 					it.blend = true;

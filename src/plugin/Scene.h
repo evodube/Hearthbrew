@@ -40,6 +40,7 @@ namespace Scene
 		float alpha = 1.0f;     // below 1: see-through (blended)
 		bool  onlyFlat = false; // only its flattest shape: a dish's food without its bowl
 		bool  hideFlat = false; // all but its flattest shape: a pot without the food modelled in it
+		float glass[4]{};          // fine glass: rgb its tint, w on (clear, the room reflected in it)
 	};
 
 	void Register();  // kDataLoaded: the menu
