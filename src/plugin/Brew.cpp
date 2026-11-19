@@ -157,6 +157,12 @@ namespace Brew
 			Scene::Id juicer = -1, muddler = -1;
 			Scene::Id table = -1, mortar = -1, pestle = -1, burner = -1, knob = -1, knobPost = -1, stand = -1, flask = -1, liquid = -1, alembic = -1,
 					  slop = -1, vial = -1, vialCollar = -1, vialLiquid = -1, cork = -1, result = -1;
+			// The vial as the very potion being brewed: its own mesh (whatever mod replaced it), twice - the empty
+			// glass above the level, and the potion itself filled up to it
+			Scene::Id potGlass = -1, potFill = -1;
+			bool      vialPotion = false;
+			bool      potCorked = false;  // its own cork was found (a part named for it): hidden; the finished potion has it
+			float     potScale = 1.0f;    // as it was fitted (the finished potion stands at the same size)
 			int vialLevel = 0;  // which of the vial's fill levels is showing (0: none)
 			std::vector<Scene::Id> dishes;
 			std::vector<bool>      readyDish;  // the dish is an ingredient that comes in its own bowl
@@ -175,6 +181,7 @@ namespace Brew
 			Vec3      size;
 			double    rotZ = 0;
 			bool      stretch = false;
+			double    scale = 0.0;  // uniform at this size (0: as big as fits)
 		};
 
 		struct Grain
@@ -328,7 +335,7 @@ namespace Brew
 
 		// Fits a mesh's bounds into a box: its base's middle at a_at, a_size across (x, y) and high (z), turned a_rotZ
 		// (and the INI's turn and tilt for it). Uniform: as big as fits. Stretched: exactly the box.
-		bool FitBox(Scene::Id a_id, const Kit::Mesh& a_m, const Vec3& a_at, const Vec3& a_size, double a_rotZ, bool a_stretch, Pose& a_out)
+		bool FitBox(Scene::Id a_id, const Kit::Mesh& a_m, const Vec3& a_at, const Vec3& a_size, double a_rotZ, bool a_stretch, Pose& a_out, double a_scale = 0.0)
 		{
 			Vec3 mn, mx;
 			if (a_id < 0 || !Scene::Bounds(a_id, mn, mx)) {
@@ -364,7 +371,7 @@ namespace Brew
 					p.w[k] = static_cast<float>(want[k] > 0 ? r[k] : sum / n);
 				}
 			} else {
-				p.s = static_cast<float>(fit);
+				p.s = static_cast<float>(a_scale > 0.0 ? a_scale : fit);
 			}
 			const Vec3 bc{ (lo.x + hi.x) * 0.5 * p.s, (lo.y + hi.y) * 0.5 * p.s, lo.z * p.s };
 			p.pos = a_at - Vec3{ bc.x * p.w[0], bc.y * p.w[1], bc.z * p.w[2] };
@@ -424,7 +431,7 @@ namespace Brew
 		{
 			for (const auto& f : g_fits) {
 				Pose p;
-				if (FitBox(f.id, f.role == Kit::Role::Count ? Kit::Mesh{} : Kit::Get(f.role), f.at, f.size, f.rotZ, f.stretch, p)) {
+				if (FitBox(f.id, f.role == Kit::Role::Count ? Kit::Mesh{} : Kit::Get(f.role), f.at, f.size, f.rotZ, f.stretch, p, f.scale)) {
 					Apply(f.id, p);
 				}
 			}
@@ -473,6 +480,63 @@ namespace Brew
 		}
 
 		// ---------------------------------------------------------------- building the lab
+		// The vial is the potion the game brewed, by its own mesh: so it's the bottle you'll get, whatever replaced it.
+		// Its cork (a part named for one) and what's modelled inside it (a part named for the liquid) are found by name.
+		void PotionVial()
+		{
+			P.vialPotion = false;
+			P.potCorked = false;
+			P.potGlass = P.potFill = -1;
+			auto* m = g_brew.potion ? g_brew.potion->As<RE::TESModel>() : nullptr;
+			const std::string model = m && m->GetModel() ? m->GetModel() : "";
+			if (model.empty() || !Config::Get().vialFromPotion) {
+				return;
+			}
+			P.potGlass = Scene::Add(model);
+			P.potFill = Scene::Add(model);
+			if (P.potGlass < 0 || P.potFill < 0) {
+				spdlog::warn("Lab: the potion's own bottle ({}) didn't load; using ours", model);
+				Scene::Remove(P.potGlass);
+				Scene::Remove(P.potFill);
+				P.potGlass = P.potFill = -1;
+				return;
+			}
+			Swaps(P.potGlass, g_brew.potion);
+			Swaps(P.potFill, g_brew.potion);
+			static const char* kCork[] = { "cork", "stopper", "plug", "lid", "cap" };
+			static const char* kLiquid[] = { "liquid", "fluid", "content", "inner", "water", "juice", "fill" };
+			std::vector<std::string> cork, inside;
+			std::string              names;
+			for (const auto& n : Scene::ShapeNames(P.potGlass)) {
+				names += "'" + n + "' ";
+				for (const char* w : kCork) {
+					if (n.find(w) != std::string::npos) {
+						cork.push_back(n);
+						break;
+					}
+				}
+				for (const char* w : kLiquid) {
+					if (n.find(w) != std::string::npos) {
+						inside.push_back(n);
+						break;
+					}
+				}
+			}
+			P.potCorked = !cork.empty();
+			std::vector<std::string> glassHides = cork;
+			glassHides.insert(glassHides.end(), inside.begin(), inside.end());
+			if (!glassHides.empty()) {
+				Scene::HideShapes(P.potGlass, glassHides);
+			}
+			if (!cork.empty()) {
+				Scene::HideShapes(P.potFill, cork);
+			}
+			Scene::Hide(P.potGlass, true);
+			Scene::Hide(P.potFill, true);
+			P.vialPotion = true;
+			spdlog::info("Lab: the vial is the potion's own bottle, {} (parts {}; {} cork, {} inside)", model, names, cork.size(), inside.size());
+		}
+
 		void BuildLab()
 		{
 			Scene::RemoveAll();
@@ -574,6 +638,7 @@ namespace Brew
 			Scene::Hide(P.vialCollar, true);
 			P.vialLiquid = -1;
 			P.vialLevel = 0;
+			PotionVial();
 			P.cork = Ours("CorkLoose");
 			// the clutter at the back
 			static const Vec3 kSpots[] = { { -24.0, 13.0, 0.0 }, { -6.0, 14.0, 0.0 }, { 29.0, 12.0, 0.0 }, { 30.0, -11.0, 0.0 }, { -30.0, -13.0, 0.0 } };
@@ -829,12 +894,19 @@ namespace Brew
 				Swaps(P.result, g_given);
 				if (P.result >= 0) {
 					Scene::Hide(P.result, true);
-					g_fits.push_back({ P.result, Kit::Role::Count, ResultAt(), { 0.0, 0.0, 6.5 }, 0.3, false });
+					if (P.vialPotion) {
+						// the very bottle that was filled, at the size it stood at, now whole (corked, full)
+						g_fits.push_back({ P.result, Kit::Role::Count, ResultAt() + Vec3{ 0, 0, kVialLift }, { 0.0, 0.0, L::kVialH }, 0.4, false, P.potScale });
+					} else {
+						g_fits.push_back({ P.result, Kit::Role::Count, ResultAt(), { 0.0, 0.0, 6.5 }, 0.3, false });
+					}
 				}
 			}
 			Scene::Hide(P.vial, true);
 			Scene::Hide(P.vialLiquid, true);
 			Scene::Hide(P.vialCollar, true);
+			Scene::Hide(P.potGlass, true);
+			Scene::Hide(P.potFill, true);
 			Scene::SetCamera(ResultAt() + Vec3{ -2.0, 0.0, 3.5 }, 40.0f);
 		}
 
@@ -1930,7 +2002,44 @@ namespace Brew
 			} else {
 				Scene::Place(P.cork, CorkAt(), RotY(kPi * 0.5) * RotZ(0.3), 1.0f);
 			}
-			if (g_phase != Phase::Result) {
+			if (g_phase != Phase::Result && P.vialPotion) {
+				// the potion's own bottle: the empty glass above the level, the potion itself below it (cut flat across
+				// at the level, its surface the brew's colour); its own cork left off (the finished potion wears it)
+				Scene::Hide(P.vial, true);
+				Scene::Hide(P.vialCollar, true);
+				Scene::Hide(P.vialLiquid, true);
+				Pose p;
+				if (FitBox(P.potGlass, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
+					P.potScale = p.s;
+					Apply(P.potGlass, p);
+					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads), 0.0, 1.0);
+					const double cloud = g_flask->InVial() > 0.0 ? Clamp(g_flask->CutInVial() / g_flask->InVial() * 2.5, 0.0, 1.0) : 0.0;
+					const float  level = static_cast<float>(g_vialAt.z + L::kVialH * (0.04 + 0.94 * fill));
+					auto&        gl = Scene::LookOf(P.potGlass);
+					gl.alpha = 0.32f;  // empty glass: its colour left out, what's behind and in it shows
+					gl.lift[0] = 0.78f, gl.lift[1] = 0.82f, gl.lift[2] = 0.84f, gl.lift[3] = 0.7f;
+					gl.shadow = false;
+					gl.occludes = false;
+					std::memset(gl.clips, 0, sizeof(gl.clips));
+					const bool any = fill >= 0.02;
+					if (any) {
+						gl.clips[0][2] = -1.0f, gl.clips[0][3] = -level;  // (below the level: the potion's, not the glass)
+						Apply(P.potFill, p);
+						auto& fl = Scene::LookOf(P.potFill);
+						std::memset(fl.clips, 0, sizeof(fl.clips));
+						fl.clips[0][2] = 1.0f, fl.clips[0][3] = level;
+						for (int c = 0; c < 3; ++c) {
+							fl.flesh[c] = static_cast<float>(g_brew.colour[c] + (0.8 - g_brew.colour[c]) * cloud * 0.6);
+							fl.lift[c] = 0.8f;
+						}
+						fl.flesh[3] = 1.0f;  // (the surface: the cut across it)
+						fl.lift[3] = static_cast<float>(cloud * 0.35);  // muddied by the cloudy runs let in
+						fl.occludes = false;
+					} else {
+						Scene::Hide(P.potFill, true);
+					}
+				}
+			} else if (g_phase != Phase::Result) {
 				Pose p, vialPose;
 				bool vialPlaced = false;
 				if (FitBox(P.vial, Kit::Get(Kit::Role::Vial), g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {

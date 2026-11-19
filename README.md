@@ -56,8 +56,10 @@ stay what they are across saves.
 
 The lab uses the game's own meshes wherever your load order has them: the table, wooden bowls for the dishes and the
 slop dish under the spout, an oil lamp (or a candle) for the burner; nothing else is set about. The mortar and pestle
-are Hearthbrew's own (granite and turned wood: the game's are one mesh, its pestle part of the bowl), as are the
-glass vial and its cork. The ingredients are drawn from their own meshes; if one has nothing the lab can draw, every
+are Hearthbrew's own (granite and turned wood: the game's are one mesh, its pestle part of the bowl), as is the cork.
+The vial is the brewed potion's own bottle, by the mesh your load order gives it (so a potion replacer's bottle is the
+one you fill, and the one you get): empty glass above the level, the potion itself below it. A part of it named for
+its cork is left off until it's stoppered. `PotionBottle = 0` in the INI uses Hearthbrew's own vial instead. The ingredients are drawn from their own meshes; if one has nothing the lab can draw, every
 other mesh carrying the ingredient's name is tried (an item's, a static's, the plant it's picked from) and the one that
 shows is kept in `[Ingredients]` in the INI (a stand-in only if none does); one that comes in a bowl of its own (bone
 meal) is set out as its own dish. They're found when the game starts, by item name
