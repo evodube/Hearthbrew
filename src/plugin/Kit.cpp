@@ -163,7 +163,8 @@ namespace Kit
 				return 0;
 			case Role::Knife:
 				// a cook's knife (as Hearthcooking finds it): called a knife, a loose item or the game's own static
-				if (Any(x, { "dagger", "sheath", "rack", "dwe", "silver", "gold", "ebony", "glass", "elven", "daedric", "draw", "cleaver", "ruins" }) || In(n, "draw")) {
+				if (Any(x, { "dagger", "sheath", "rack", "dwe", "silver", "gold", "ebony", "glass", "elven", "daedric", "draw", "cleaver", "ruins", "morrowglass", "mwgknife" }) ||
+					In(n, "draw") || In(n, "dwemer") || In(n, "embalm")) {
 					return 0;
 				}
 				if (!(In(n, "knife") || In(x, "knife")) || (f.type != 'M' && !Official(f))) {
@@ -190,6 +191,15 @@ namespace Kit
 			}
 			while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
 				s.erase(s.begin());
+			}
+			// knives that don't work on the board (a weapon's mesh, its parts cut wrongly: Heart of the Mountain's
+			// Morrowglass knife): a saved choice of one is dropped, back to the usual knife
+			if (std::string_view(a_key) == "Knife") {
+				const std::string low = Lower(s);
+				if (low.find("morrowglass") != std::string::npos || low.find("mwgknife") != std::string::npos) {
+					spdlog::info("Lab: the saved knife {} isn't used (it doesn't cut right); back to the usual one", s);
+					return {};
+				}
 			}
 			return s;
 		}

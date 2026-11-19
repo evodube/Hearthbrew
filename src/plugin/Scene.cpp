@@ -748,6 +748,14 @@ namespace Scene
 			g_placed = true;
 		}
 
+		void SafeMenuDisplay()
+		{
+			__try {
+				Overlay::OnMenuDisplay();
+			} __except (Overlay::SehFilter(GetExceptionInformation(), "MenuDisplay")) {
+			}
+		}
+
 		// ---- the menu: pauses the game, and is where the lab runs each frame
 		class LabMenu : public RE::IMenu
 		{
@@ -801,6 +809,12 @@ namespace Scene
 					Brew::Abort();
 				}
 				RE::IMenu::AdvanceMovie(a_interval, a_currentTime);
+			}
+
+			void PostDisplay() override
+			{
+				RE::IMenu::PostDisplay();
+				SafeMenuDisplay();  // the lab drawn here, so the game's cursor (a menu above ours) draws over it
 			}
 
 		private:

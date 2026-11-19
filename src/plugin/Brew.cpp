@@ -2464,10 +2464,30 @@ namespace Brew
 						const double since = g_clock - g_chopAt;
 						const double dip = since < 0.06 ? since / 0.06 : since < 0.2 ? 1.0 - (since - 0.06) / 0.14 : 0.0;
 						const double h = g_onBoard >= 0 ? LieHeight(g_ings[g_onBoard].whole >= 0 ? g_ings[g_onBoard].whole : g_ings[g_onBoard].standIn, kChopLen) : 1.0;
-						Lie          kl;
-						const double half = LieOf(P.knife, kl) ? kl.d[1] * L::kKnifeLen / kl.d[0] * 0.5 : 0.45;
-						const double z = top + half + (1.0 - dip) * (h + 0.5);
-						LayAlong(P.knife, Vec3{ g_knifeX, L::kBoardY + 0.4, z }, { 0, 1, 0 }, L::kKnifeLen, kPi * 0.5);
+						const double z = top + (1.0 - dip) * (h + 0.5);  // (the blade's edge)
+						if (Game(Kit::Role::Knife)) {
+							// the game's knife on its edge across the board (as Hearthcooking holds it): long along y, its
+							// blade's depth up, its thin side along x, turned over so the edge is down (the silver knife is
+							// modelled the other way up: it isn't turned)
+							Lie kl;
+							if (LieOf(P.knife, kl)) {
+								static const double kCyc[3][3] = { { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 } };
+								std::string kp = Kit::Get(Kit::Role::Knife).path;
+								std::transform(kp.begin(), kp.end(), kp.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+								const bool   flipped = kp.find("silver") != std::string::npos;
+								const Quat   q = (flipped ? Quat{} : RotY(kPi)) * FromRows(kCyc) * kl.q;
+								const double ks = L::kKnifeLen / kl.d[0];
+								const Vec3   c{ g_knifeX, L::kBoardY + 0.4, z + kl.d[1] * ks * 0.5 };
+								Scene::Place(P.knife, c - q.Rotate(kl.c) * ks, q, static_cast<float>(ks));
+								Scene::StretchWorld(P.knife, 1.0f, 1.0f, 1.0f);
+								Scene::Hide(P.knife, false);
+							}
+						} else {
+							// ours: along y (its tip away from you), its edge down
+							Scene::Place(P.knife, Vec3{ g_knifeX, L::kBoardY - 2.0, z }, RotZ(kPi * 0.5), 1.0f);
+							Scene::StretchWorld(P.knife, 1.0f, 1.0f, 1.0f);
+							Scene::Hide(P.knife, false);
+						}
 					} else {
 						LayAlong(P.knife, KnifeRestAt() + Vec3{ 0, 0, LieHeight(P.knife, L::kKnifeLen) * 0.5 }, { 1, 0, 0 }, L::kKnifeLen, 0.0);
 					}
@@ -3990,7 +4010,10 @@ namespace Brew
 		KeyBar(W, H);
 		ToastLine(W, H);
 		DebugMarks();
-		Ui::Cursor(g_hold != Hold::None ? IM_COL32(255, 226, 170, 245) : IM_COL32(241, 238, 232, 245));
+		// the pointer: the game's own cursor (or a cursor mod's) when it's up; ours, tinted while carrying, with a controller
+		if (!Overlay::GameCursorShown()) {
+			Ui::Cursor(g_hold != Hold::None ? IM_COL32(255, 226, 170, 245) : IM_COL32(241, 238, 232, 245));
+		}
 	}
 
 	void Save(SKSE::SerializationInterface* a_intfc) { Potions::Save(a_intfc); }
