@@ -487,6 +487,7 @@ def textures():
     tex_noise("water", (256, 256), [(0, (180, 196, 200)), (1, (220, 232, 236))], 8, 0.6, 255, 4)
     tex_noise("powder", (256, 256), [(0, (170, 160, 140)), (1, (226, 218, 200))], 9, 3.0, 10, 6, 16)
     tex_noise("soot", (256, 256), [(0, (16, 14, 12)), (1, (52, 46, 40))], 10, 1.0, 10)
+    tex_noise("leaf", (256, 256), [(0, (46, 74, 30)), (0.5, (78, 112, 46)), (1, (120, 148, 70))], 12, 2.0, 25, 5, 8)
     tex_noise("cork", (256, 256), [(0, (122, 88, 56)), (1, (184, 146, 104))], 11, 3.0, 10, 6, 16)
 
 
@@ -725,6 +726,25 @@ def lab():
         r = 0.36 + 0.08 * g.random()
         berries.ellipsoid((x + 0.08 * g.random(), y + 0.08 * g.random(), z), r, r, r * 0.95, 14, 9, noise=0.03, seed=50 + k)
     nif("Berries", [("Berries", berries, "water", (1.4, 70))])
+
+    # a sprig of a herb, for one whose own mesh the lab can't draw: a bent stem lying along x with leaves along it and a
+    # flower head at its end (the DLL tints it the colour the herb grinds to); about 4.5 long, lying on the bench
+    sprig = Mesh()
+    g = np.random.default_rng(43)
+    pts = [(-2.2 + 4.4 * t, 0.25 * math.sin(t * 3.0), 0.25 + 0.15 * math.sin(t * math.pi)) for t in np.linspace(0, 1, 7)]
+    for a, b in zip(pts, pts[1:]):
+        sprig.cylinder(a, b, 0.09, 8, caps=False)
+    for k in range(9):
+        t = 0.12 + 0.75 * k / 8
+        x, y, z = -2.2 + 4.4 * t, 0.25 * math.sin(t * 3.0), 0.25 + 0.15 * math.sin(t * math.pi)
+        side = 1 if k % 2 else -1
+        ang = side * (0.7 + 0.3 * g.random())
+        lx, ly = 0.55 * math.cos(ang) * 0.6, 0.55 * math.sin(ang)
+        sprig.ellipsoid((x + lx * 0.6, y + ly, z + 0.04), 0.5, 0.2, 0.05, 12, 6)
+    for k in range(6):  # its head: a tuft
+        a = 2 * math.pi * k / 6
+        sprig.ellipsoid((2.3 + 0.18 * math.cos(a), 0.25 * math.sin(3.0) + 0.18 * math.sin(a), 0.5), 0.22, 0.22, 0.3, 10, 6)
+    nif("Sprig", [("Sprig", sprig, "leaf", (0.4, 25))])
 
     # an egg cracked into a dish: the yolk (a unit ball, squashed by the DLL) and the white (a thin lens, unit radius)
     yolk = Mesh()

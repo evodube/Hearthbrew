@@ -38,7 +38,8 @@ namespace Scene
 			// for each shape, holding only that part's triangles
 			int part = 0;
 			int partState = 0;
-			int drawn = 0;  // how many of its parts went to be drawn last frame  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
+			int drawn = 0;  // how many of its parts went to be drawn last frame
+			bool relaxed = false;  // drawn with its hidden parts, and parts with an effect shader (a plant that showed nothing)  // 0 working on it, 1 split, 2 couldn't be split, 3 split but the bowl has a hole
 			std::vector<std::tuple<int, ::ID3D11Buffer*, std::uint32_t>> partIb;  // shape index, its buffer, its index count
 		};
 
@@ -613,7 +614,7 @@ namespace Scene
 				++index;
 				auto* tri = a_geo ? a_geo->AsTriShape() : nullptr;
 				auto* rd = a_geo ? a_geo->GetGeometryRuntimeData().rendererData : nullptr;
-				if (LeftOut(a_p, a_geo) || !Visible(a_geo, a_p.node.get())) {
+				if (LeftOut(a_p, a_geo) || (!a_p.relaxed && !Visible(a_geo, a_p.node.get()))) {
 					return RE::BSVisit::BSVisitControl::kContinue;  // (nor anything hidden: a marker's size isn't the thing's)
 				}
 				++shapes;
@@ -1033,6 +1034,17 @@ namespace Scene
 
 	int Drawn(Id a_id) { return Valid(a_id) ? g_props[a_id].drawn : 0; }
 
+	void Relax(Id a_id)
+	{
+		if (Valid(a_id)) {
+			auto& p = g_props[a_id];
+			p.relaxed = true;
+			p.measured = false;
+			p.asked = false;
+			p.tries = 0;
+		}
+	}
+
 	std::string WhyNotDrawn(Id a_id)
 	{
 		if (!Valid(a_id) || !g_props[a_id].node) {
@@ -1287,7 +1299,7 @@ namespace Scene
 			RE::BSVisit::TraverseScenegraphGeometries(p.node.get(), [&](RE::BSGeometry* a_geo) {
 				++shapeIndex;
 				auto* tri = a_geo ? a_geo->AsTriShape() : nullptr;
-				if (!tri || !Visible(a_geo, p.node.get()) || LeftOut(p, a_geo)) {
+				if (!tri || (!p.relaxed && !Visible(a_geo, p.node.get())) || LeftOut(p, a_geo)) {
 					return RE::BSVisit::BSVisitControl::kContinue;
 				}
 				if (p.look.onlyFlat && p.measured && p.flatIndex >= 0 && shapeIndex != p.flatIndex) {
@@ -1301,9 +1313,12 @@ namespace Scene
 				auto* prop = gd.shaderProperty.get();
 				auto* lit = prop ? netimmerse_cast<RE::BSLightingShaderProperty*>(prop) : nullptr;
 				auto* mat = lit ? static_cast<RE::BSLightingShaderMaterialBase*>(lit->material) : nullptr;
+				// relaxed: a part with an effect shader is drawn too, by its own texture
+				auto* efp = !mat && p.relaxed && prop ? netimmerse_cast<RE::BSEffectShaderProperty*>(prop) : nullptr;
+				auto* efm = efp ? static_cast<RE::BSEffectShaderMaterial*>(efp->material) : nullptr;
 				Buffers bufs;
 				(void)rd;
-				if (!mat || !BuffersOf(a_geo, bufs)) {
+				if ((!mat && !efm) || !BuffersOf(a_geo, bufs)) {
 					return RE::BSVisit::BSVisitControl::kContinue;
 				}
 				Render3D::Item it;
@@ -1358,10 +1373,13 @@ namespace Scene
 					it.pos[2] = pw.translate.z + t[2];
 					it.scale = 1.0f;
 				}
-				auto* set = mat->textureSet.get();
-				it.diffuse = SrvOf(mat->diffuseTexture.get());
+				auto* set = mat ? mat->textureSet.get() : nullptr;
+				it.diffuse = mat ? SrvOf(mat->diffuseTexture.get()) : SrvOf(efm->sourceTexture.get());
 				if (!it.diffuse && set) {
 					it.diffuse = SrvOfPath(set->GetTexturePath(RE::BSTextureSet::Texture::kDiffuse));
+				}
+				if (!it.diffuse && efm && efm->sourceTexturePath.c_str() && *efm->sourceTexturePath.c_str()) {
+					it.diffuse = SrvOfPath(efm->sourceTexturePath.c_str());
 				}
 				// the form's own textures for this shape (the game's stews share one mesh, told apart this way)
 				for (const auto& sw : p.swaps) {
@@ -1382,23 +1400,29 @@ namespace Scene
 				if (!p.skin && it.diffuse) {
 					p.skin = it.diffuse;
 				}
-				it.normal = SrvOf(mat->normalTexture.get());
-				if (!it.normal && set) {
-					it.normal = SrvOfPath(set->GetTexturePath(RE::BSTextureSet::Texture::kNormal));
+				if (mat) {
+					it.normal = SrvOf(mat->normalTexture.get());
+					if (!it.normal && set) {
+						it.normal = SrvOfPath(set->GetTexturePath(RE::BSTextureSet::Texture::kNormal));
+					}
+					if (mat->GetFeature() == RE::BSShaderMaterial::Feature::kEnvironmentMap) {
+						auto* env = static_cast<RE::BSLightingShaderMaterialEnvmap*>(mat);
+						it.env = SrvOf(env->envTexture.get());
+						it.envMask = SrvOf(env->envMaskTexture.get());
+						it.envScale = env->envMapScale;
+					}
+					const bool specular = lit->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kSpecular);
+					it.specColor[0] = mat->specularColor.red;
+					it.specColor[1] = mat->specularColor.green;
+					it.specColor[2] = mat->specularColor.blue;
+					it.specScale = specular ? mat->specularColorScale : 0.0f;
+					it.gloss = mat->specularPower;
+					it.alpha = mat->materialAlpha;
+				} else {
+					it.specScale = 0.0f;
+					it.gloss = 10.0f;
+					it.alpha = 1.0f;
 				}
-				if (mat->GetFeature() == RE::BSShaderMaterial::Feature::kEnvironmentMap) {
-					auto* env = static_cast<RE::BSLightingShaderMaterialEnvmap*>(mat);
-					it.env = SrvOf(env->envTexture.get());
-					it.envMask = SrvOf(env->envMaskTexture.get());
-					it.envScale = env->envMapScale;
-				}
-				const bool specular = lit->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kSpecular);
-				it.specColor[0] = mat->specularColor.red;
-				it.specColor[1] = mat->specularColor.green;
-				it.specColor[2] = mat->specularColor.blue;
-				it.specScale = specular ? mat->specularColorScale : 0.0f;
-				it.gloss = mat->specularPower;
-				it.alpha = mat->materialAlpha;
 				if (auto* ap = gd.alphaProperty.get()) {
 					it.blend = ap->GetAlphaBlending();
 					it.test = ap->GetAlphaTesting();

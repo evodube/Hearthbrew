@@ -120,6 +120,7 @@ namespace Brew
 			std::vector<std::string> meshes;   // the meshes to try, best first (Kit::IngredientMeshes)
 			int                 tried = 0;     // the one being tried
 			bool                kept = false;  // it showed (and was kept in the INI)
+			bool                relaxed = false;  // the mesh being tried has been tried with the renderer's rules relaxed
 			// an egg: cracked on its dish's rim into two halves of shell (its own mesh, each cut at the middle), the
 			// yolk and white dropping in
 			bool                egg = false;
@@ -1653,8 +1654,15 @@ namespace Brew
 					// the lab doesn't have): then a stand-in
 					if (in.standIn < 0 && (in.whole < 0 || !LieOf(in.whole, lie) || Scene::Drawn(in.whole) == 0)) {
 						in.waited += 1.0 / 60.0;
-						if (in.whole < 0 || in.waited > 1.2) {
+						if (in.whole >= 0 && in.waited > 1.2 && !in.relaxed) {
+							// nothing of it drawn: once more with its hidden parts and effect-shader parts drawn too
+							spdlog::info("Lab: the {}: {} shows nothing ({}); trying it with its hidden and effect parts", in.name, in.meshes[in.tried], Scene::WhyNotDrawn(in.whole));
+							Scene::Relax(in.whole);
+							in.relaxed = true;
+							in.waited = 0.0;
+						} else if (in.whole < 0 || in.waited > 1.2) {
 							// that mesh has nothing the lab can draw: the next that carries its name
+							in.relaxed = false;
 							if (in.whole >= 0) {
 								spdlog::info("Lab: the {}: {} shows nothing, trying the next: {}", in.name, in.meshes[in.tried], Scene::WhyNotDrawn(in.whole));
 							}
@@ -1666,7 +1674,7 @@ namespace Brew
 							}
 							if (in.whole < 0) {
 								spdlog::warn("Lab: none of the {}'s {} meshes showed: a stand-in is used", in.name, in.meshes.size());
-								in.standIn = Ours(in.Juice() ? "Berries" : "Powder");  // (berries: a cluster of them)
+								in.standIn = Ours(in.Juice() ? "Berries" : in.Grinds() ? "Sprig" : "Powder");  // (berries: a cluster; a herb: a sprig)
 							}
 						}
 					} else if (in.standIn < 0 && !in.kept && in.whole >= 0 && in.tried < static_cast<int>(in.meshes.size())) {
@@ -1677,12 +1685,17 @@ namespace Brew
 					}
 					if (in.standIn >= 0) {
 						// a little heap of it (or berries), in its own colour if it's a liquid
-						Scene::Place(in.standIn, at, RotZ(i * 1.3), in.Juice() ? 1.0f : 1.6f);
-						Scene::Stretch(in.standIn, 1.0f, 1.0f, in.Juice() ? 1.0f : 0.7f);
+						Scene::Place(in.standIn, at, RotZ(i * 1.3), in.Juice() || in.Grinds() ? 1.0f : 1.6f);
+						Scene::Stretch(in.standIn, 1.0f, 1.0f, in.Juice() || in.Grinds() ? 1.0f : 0.7f);
 						Scene::Hide(in.standIn, false);
 						auto& lk = Scene::LookOf(in.standIn);
 						const float dk = in.Juice() ? 0.75f : 1.0f;  // (berries a shade darker than their juice)
-						lk.lift[0] = in.colour[0] * dk, lk.lift[1] = in.colour[1] * dk, lk.lift[2] = in.colour[2] * dk, lk.lift[3] = in.Liquid() ? 0.8f : 0.2f;
+						if (in.Grinds()) {
+							// a sprig: green, touched with the colour it grinds to (a thistle's purple)
+							lk.lift[0] = in.dust[0], lk.lift[1] = in.dust[1], lk.lift[2] = in.dust[2], lk.lift[3] = 0.25f;
+						} else {
+							lk.lift[0] = in.colour[0] * dk, lk.lift[1] = in.colour[1] * dk, lk.lift[2] = in.colour[2] * dk, lk.lift[3] = in.Liquid() ? 0.8f : 0.2f;
+						}
 					} else {
 						LayAlong(in.whole, at + Vec3{ 0, 0, LieHeight(in.whole, 4.4) * 0.5 }, { 1, 0.15, 0 }, 4.4, 0.0);
 					}
@@ -2599,7 +2612,7 @@ namespace Brew
 		Potions::SetOnBrewed([] { OpenLab(); });
 		{
 			std::vector<std::string> ours;
-			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialLiquid" }) {
+			for (const char* n : { "Worktop", "Mortar", "Pestle", "Powder", "Dish", "Slop", "Burner", "Knob", "KnobPost", "Stand", "Flask", "Liquid", "Alembic", "Vial", "CorkLoose", "Yolk", "White", "GarlicCloves", "Berries", "VialLiquid", "Sprig" }) {
 				ours.push_back(fmt::format("Hearthbrew\\{}.nif", n));
 			}
 			for (int k = 0; k < static_cast<int>(Kit::Role::Count); ++k) {
