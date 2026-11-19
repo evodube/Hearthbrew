@@ -135,6 +135,13 @@ namespace Brew
 			bool                ready = false;  // it comes in a bowl of its own (bone meal): set out as its dish, ready to pour
 			double              crackT = -1.0;  // time since it was cracked (-1: not yet)
 			Scene::Id           shellA = -1, shellB = -1, yolk = -1, white = -1;
+			// what's inside it, by the kind of egg: a bird's yolk and white; a spider's or a chaurus's goo (in its own
+			// shell's texture, tinted)
+			float               yolkCol[3]{ 1.0f, 0.62f, 0.08f };
+			float               whiteCol[3]{ 0.97f, 0.95f, 0.86f };
+			float               whiteAlpha = 0.6f;
+			float               yolkSize = 0.62f;  // (0: none, all of it the one goo)
+			bool                eggSkin = false;   // its insides wear its shell's own texture
 			Potions::Prep       prep = Potions::Prep::Grind;
 			float               colour[3]{ 0.8f, 0.6f, 0.25f };
 			bool                powderKnown = false;
@@ -154,6 +161,8 @@ namespace Brew
 			int    dish = -1;
 			double left = 0.0;  // doses still in its dish
 		};
+
+		void EggLook(Ing& a_in, const std::string& a_n);
 
 		struct Props
 		{
@@ -460,6 +469,12 @@ namespace Brew
 			} else {
 				Scene::Place(a_id, a_oursAt, RotZ(a_rotZ), 1.0f);
 			}
+		}
+
+		// A fitted thing taken away: its fitting goes too (its id is given to the next thing added)
+		void DropFits(Scene::Id a_id)
+		{
+			std::erase_if(g_fits, [&](const Fitting& f) { return f.id == a_id; });
 		}
 
 		void Refit()
@@ -806,6 +821,7 @@ namespace Brew
 					}
 					if (bowl && lastDish > 0) {
 						const int d = --lastDish;
+						DropFits(P.dishes[d]);
 						Scene::Remove(P.dishes[d]);
 						P.dishes[d] = in.whole;
 						P.readyDish[d] = true;
@@ -827,7 +843,8 @@ namespace Brew
 					}
 							}
 						}
-						spdlog::info("Lab: the {} comes in its own bowl: set out as its dish", in.name);
+						spdlog::info("Lab: the {} comes in its own bowl ({}, parts {}): set out as dish {}", in.name,
+							in.tried < static_cast<int>(in.meshes.size()) ? in.meshes[in.tried] : in.model, Scene::ShapeNames(in.whole).size(), d);
 					}
 				}
 				if (in.bulb) {
@@ -931,7 +948,10 @@ namespace Brew
 				{
 					std::string n = in.name;
 					std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-					i.egg = in.prep == Potions::Prep::Liquid && n.find("egg") != std::string::npos;
+					i.egg = in.prep == Potions::Prep::Liquid && (n.find("egg") != std::string::npos || n.find("roe") != std::string::npos);
+					if (i.egg) {
+						EggLook(i, n);
+					}
 				}
 				std::memcpy(i.colour, in.colour, sizeof(i.colour));
 				i.powderKnown = in.powderKnown;
@@ -1033,6 +1053,7 @@ namespace Brew
 			spdlog::info("Stoppered {}: {} (quality {:.2f})", g_givenName, hb::RankName(g_result.rank), g_result.quality);
 			// the potion, stood on the bench in front of you
 			if (P.result >= 0) {
+				DropFits(P.result);
 				Scene::Remove(P.result);
 			}
 			auto* m = g_given ? g_given->As<RE::TESModel>() : nullptr;
@@ -1694,6 +1715,37 @@ namespace Brew
 		// An egg cracked into its dish: knocked on the rim, pulled apart in two halves of shell (its own mesh, each cut at
 		// its middle), the yolk and white dropping in; the shells set down behind the dish. The yolk and white lie on the
 		// dish's floor, tip with it and pour out (smaller as they go).
+		// What's inside an egg, by its kind (a_n: its name, lower case)
+		void EggLook(Ing& a_in, const std::string& a_n)
+		{
+			auto set3 = [](float (&a_c)[3], float r, float g, float b) { a_c[0] = r, a_c[1] = g, a_c[2] = b; };
+			if (a_n.find("spider") != std::string::npos) {
+				// a spider's: a milky, greenish goo with a darker heart, in its shell's own texture
+				set3(a_in.yolkCol, 0.62f, 0.66f, 0.48f);
+				set3(a_in.whiteCol, 0.86f, 0.88f, 0.8f);
+				a_in.whiteAlpha = 0.75f;
+				a_in.yolkSize = 0.45f;
+				a_in.eggSkin = true;
+			} else if (a_n.find("chaurus") != std::string::npos) {
+				set3(a_in.yolkCol, 0.3f, 0.62f, 0.56f);
+				set3(a_in.whiteCol, 0.5f, 0.78f, 0.72f);
+				a_in.whiteAlpha = 0.7f;
+				a_in.yolkSize = 0.5f;
+				a_in.eggSkin = true;
+			} else if (a_n.find("slaughterfish") != std::string::npos || a_n.find("roe") != std::string::npos || a_n.find("fish") != std::string::npos) {
+				set3(a_in.yolkCol, 0.95f, 0.5f, 0.16f);
+				set3(a_in.whiteCol, 0.96f, 0.7f, 0.42f);
+				a_in.whiteAlpha = 0.55f;
+				a_in.yolkSize = 0.5f;
+				a_in.eggSkin = true;
+			} else if (a_n.find("chicken") == std::string::npos && a_n.find("hawk") == std::string::npos && a_n.find("warbler") == std::string::npos &&
+					   a_n.find("thrush") == std::string::npos && a_n.find("bird") == std::string::npos && a_n.find("nightingale") == std::string::npos) {
+				// another creature's (a mod's): its shell's texture, a little tinted toward a pale yolk
+				a_in.eggSkin = true;
+				a_in.yolkSize = 0.5f;
+			}
+		}
+
 		void DrawEgg(Ing& in, int a_dish, const Vec3& a_base, const Quat& a_tilt, double a_dh, double a_full, bool a_held)
 		{
 			const double t = in.crackT;
@@ -1754,19 +1806,23 @@ namespace Brew
 					Scene::Place(in.white, at + a_tilt.Rotate({ 0, 0, -0.04 }), a_tilt * RotZ(0.7), static_cast<float>(spread));
 					Scene::Stretch(in.white, 1.0f, 0.88f, 0.5f);
 					auto& wl = Scene::LookOf(in.white);
-					wl.lift[0] = 0.97f, wl.lift[1] = 0.95f, wl.lift[2] = 0.86f, wl.lift[3] = 0.85f;
-					wl.alpha = 0.6f;
+					wl.lift[0] = in.whiteCol[0], wl.lift[1] = in.whiteCol[1], wl.lift[2] = in.whiteCol[2];
+					wl.lift[3] = in.eggSkin ? 0.45f : 0.85f;
+					wl.skin = in.eggSkin ? Scene::Skin(in.shellA >= 0 ? in.shellA : in.whole) : nullptr;
+					wl.alpha = in.whiteAlpha;
 					wl.shadow = false;
 					wl.occludes = false;
 				}
 			}
 			if (in.yolk >= 0) {
-				Scene::Hide(in.yolk, !in_);
-				if (in_) {
-					Scene::Place(in.yolk, at + a_tilt.Rotate({ 0.15, 0.1, 0.18 * k }), a_tilt, static_cast<float>(0.62 * k));
+				Scene::Hide(in.yolk, !in_ || in.yolkSize <= 0.0f);
+				if (in_ && in.yolkSize > 0.0f) {
+					Scene::Place(in.yolk, at + a_tilt.Rotate({ 0.15, 0.1, 0.18 * k }), a_tilt, static_cast<float>(in.yolkSize * k));
 					Scene::Stretch(in.yolk, 1.0f, 1.0f, 0.62f);
 					auto& yl = Scene::LookOf(in.yolk);
-					yl.lift[0] = 1.0f, yl.lift[1] = 0.62f, yl.lift[2] = 0.08f, yl.lift[3] = 0.92f;
+					yl.lift[0] = in.yolkCol[0], yl.lift[1] = in.yolkCol[1], yl.lift[2] = in.yolkCol[2];
+					yl.lift[3] = in.eggSkin ? 0.6f : 0.92f;
+					yl.skin = in.eggSkin ? Scene::Skin(in.shellA >= 0 ? in.shellA : in.whole) : nullptr;
 					yl.shadow = false;
 					yl.occludes = false;
 				}
@@ -2061,6 +2117,7 @@ namespace Brew
 				}
 				if (const int i = IngInDish(d); i >= 0) {
 					auto&        in = g_ings[i];
+					Vec3         bmn, bmx;
 					const double full = Clamp(in.left / kDishFull, 0.0, 1.0);
 					const double dh = DishHeight(id);
 					if (false && in.Juice() && in.squeezed < 0.97 && (in.whole >= 0 || in.standIn >= 0)) {
@@ -2078,6 +2135,29 @@ namespace Brew
 					} else if (in.Juice()) {
 						Scene::Hide(in.whole, true);
 						Scene::Hide(in.standIn, true);
+					}
+					if (in.ready && !held && (Scene::Drawn(id) == 0 || !Scene::Bounds(id, bmn, bmx))) {
+						// its bowl shows nothing: once more with its hidden and effect parts drawn too; then a dish of ours
+						in.waited += 1.0 / 60.0;
+						if (in.waited > 1.2 && !in.relaxed) {
+							spdlog::info("Lab: the {}'s bowl shows nothing ({}); trying it with its hidden and effect parts", in.name, Scene::WhyNotDrawn(id));
+							Scene::Relax(id);
+							Scene::Relax(in.contents);
+							in.relaxed = true;
+						} else if (in.waited > 3.5) {
+							spdlog::warn("Lab: the {}'s bowl still shows nothing ({}): set out in a dish instead", in.name, Scene::WhyNotDrawn(id));
+							Scene::Hide(id, true);
+							Scene::Remove(in.contents);
+							in.contents = -1;
+							P.dishes[d] = KitAdd(Kit::Role::Dish);
+							P.readyDish[d] = false;
+							in.ready = false;
+							if (!Game(Kit::Role::Dish)) {
+								Scene::Place(P.dishes[d], DishAt(d), {}, 1.0f);
+							}
+						}
+					} else if (in.ready) {
+						in.waited = 0.0;
 					}
 					if (in.ready) {
 						// its own bowl, its own powder in it, as it comes
