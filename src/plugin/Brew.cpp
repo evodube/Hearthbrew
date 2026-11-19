@@ -321,7 +321,7 @@ namespace Brew
 		}
 		Vec3   CoalsAt() { return { L::kCoalsX, L::kCoalsY, 0.0 }; }
 		Vec3   CandleAt() { return { L::kCandleX, L::kCandleY, 0.0 }; }
-		Vec3   CandleFlameAt() { return CandleAt() + Vec3{ 0, 0, L::kCandleH + 0.3 }; }
+		Vec3   CandleFlameAt();
 		Vec3   BellowsAt() { return { L::kBellowsX, L::kBellowsY, 0.0 }; }
 		double BellowsYaw() { return std::atan2(L::kBurnerY - L::kBellowsY, L::kBurnerX - L::kBellowsX); }
 		Vec3   BellowsBodyAt() { return BellowsAt() + RotZ(BellowsYaw()).Rotate(Vec3{ -3.6, 0, 0.5 }); }
@@ -530,9 +530,42 @@ namespace Brew
 		}
 
 		// ---------------------------------------------------------------- building the lab
-		// The game's charcoal (a misc item), if the load order has one: its mesh for the lumps
+		// The candle's flame: on its wick, at the top of the candle as it's fitted on the bench
+		Vec3 CandleFlameAt()
+		{
+			Pose p;
+			Vec3 mn, mx;
+			if (Game(Kit::Role::Burner) && Scene::Bounds(P.burner, mn, mx) &&
+				FitBox(P.burner, Kit::Get(Kit::Role::Burner), CandleAt(), { 2.6, 2.6, L::kCandleH }, 0.0, false, p)) {
+				const Vec3 top = p.q.Rotate(Vec3{ (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mx.z }) * p.s + p.pos;
+				return top + Vec3{ 0, 0, 0.12 };
+			}
+			return CandleAt() + Vec3{ 0, 0, L::kCandleH + 0.12 };
+		}
+
+		// A lump of charcoal, lifted a little so it reads against a dark bowl, with a dull sheen
+		void CoalLook(Scene::Id a_id)
+		{
+			if (a_id < 0) {
+				return;
+			}
+			auto& lk = Scene::LookOf(a_id);
+			lk.lift[0] = 0.5f, lk.lift[1] = 0.49f, lk.lift[2] = 0.47f;
+			lk.lift[3] = 0.16f;
+			lk.fx[3] = 0.35f;  // (glinting)
+		}
+
+		// The game's charcoal (a misc item: a lump, 000BFB09; else the stick, 00033760; else one by its name): its mesh
+		// for the lumps
 		std::string CharcoalModel()
 		{
+			for (const RE::FormID id : { 0x000BFB09u, 0x00033760u }) {
+				auto* f = RE::TESForm::LookupByID<RE::TESObjectMISC>(id);
+				if (f && f->GetModel() && *f->GetModel()) {
+					spdlog::info("Lab: the coals are the game's charcoal ({})", f->GetModel());
+					return f->GetModel();
+				}
+			}
 			auto* dh = RE::TESDataHandler::GetSingleton();
 			if (!dh) {
 				return {};
@@ -2235,7 +2268,7 @@ namespace Brew
 					// the first lumps in are the ones burning; the last of those part burnt away (smaller)
 					const double left = Clamp(burning - k, 0.0, 1.0);
 					const bool   alight = g_brazier.Lit() && left > 0.0;
-					const double size = alight ? 1.15 * (0.55 + 0.45 * left) : 1.15;
+					const double size = alight ? 1.3 * (0.55 + 0.45 * left) : 1.3;
 					const Vec3   at = PanAt() + Vec3{ kSlots[k][0], kSlots[k][1], 0.14 + kSlots[k][2] };
 					lumpPose(id, at, k * 1.3, size);
 					auto& lk = Scene::LookOf(id);
@@ -2246,16 +2279,19 @@ namespace Brew
 					lk.emissive[2] = static_cast<float>(0.08 * e);
 					// burnt lumps grey over with ash
 					const float ash = static_cast<float>(alight ? 0.25 * (1.0 - left) : 0.0);
-					lk.lift[0] = lk.lift[1] = lk.lift[2] = 0.55f;
-					lk.lift[3] = ash;
+					CoalLook(id);
+					lk.lift[3] += ash;
 				}
 				// the charcoal waiting in its dish
-				static const double kHeap[6][3] = { { 0, 0, 0 }, { 0.8, 0.3, 0 }, { -0.75, 0.4, 0 }, { 0.2, -0.8, 0 }, { 0.1, 0.25, 0.4 }, { -0.4, -0.5, 0.35 } };
+				// (heaped up out of the bowl, so they show over its rim)
+				static const double kHeap[6][3] = { { 0, 0, 0.2 }, { 0.95, 0.35, 0.15 }, { -0.9, 0.45, 0.15 }, { 0.25, -0.95, 0.15 }, { 0.15, 0.3, 0.85 }, { -0.45, -0.55, 0.75 } };
 				for (int k = 0; k < static_cast<int>(P.coalHeap.size()); ++k) {
-					lumpPose(P.coalHeap[k], CoalsAt() + Vec3{ kHeap[k][0], kHeap[k][1], 0.3 + kHeap[k][2] }, k * 2.1, 1.1);
+					lumpPose(P.coalHeap[k], CoalsAt() + Vec3{ kHeap[k][0], kHeap[k][1], 0.3 + kHeap[k][2] }, k * 2.1, 1.45);
+					CoalLook(P.coalHeap[k]);
 				}
 				if (g_hold == Hold::Coal) {
-					lumpPose(P.coalCarry, g_carry, 0.4, 1.15);
+					lumpPose(P.coalCarry, g_carry, 0.4, 1.4);
+					CoalLook(P.coalCarry);
 				} else {
 					Scene::Hide(P.coalCarry, true);
 				}
