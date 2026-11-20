@@ -1,5 +1,6 @@
 // Hearthbrew - brew potions by hand in Skyrim Special Edition.
 // Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
+#include "SteamOverlay.h"
 #include "Brew.h"
 
 #include "Audio.h"
@@ -4246,6 +4247,17 @@ namespace Brew
 	{
 		std::lock_guard lk(g_mtx);
 		const double    dt = std::clamp(static_cast<double>(a_dt), 0.001, 0.05);
+		// the Steam overlay up (Shift+Tab), or the game in the background: everything holds still, sound too
+		const bool paused = g_phase != Phase::Idle && (SteamOverlay::Open() || !Overlay::GameFocused());
+		Audio::SetPaused(paused);
+		if (paused) {
+			Overlay::TakePresses();
+			if (g_hold != Hold::None) {
+				Cancel();
+			}
+			Look3D();
+			return;
+		}
 		g_clock += dt;
 		ProcessActs();
 		if (g_phase == Phase::Idle) {

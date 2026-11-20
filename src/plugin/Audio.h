@@ -22,6 +22,7 @@ namespace Audio
 	void   SetLoop(const std::string& a_name, float a_volume);  // loop_fire, loop_simmer ...: eased toward the volume
 	void   StopAll();
 	void   SetMuted(bool a_muted);
+	void   SetPaused(bool a_paused);  // everything playing held where it is (the lab paused), and let go on
 	bool   Muted();
 	double Now();  // seconds, for spacing sounds out
 }

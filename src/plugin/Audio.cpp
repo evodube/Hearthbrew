@@ -300,6 +300,26 @@ namespace Audio
 		}
 	}
 
+	void SetPaused(bool a_paused)
+	{
+		std::lock_guard lk(g_mtx);
+		static bool paused = false;
+		if (!g_ok || paused == a_paused) {
+			return;
+		}
+		paused = a_paused;
+		for (auto* v : g_pool) {
+			if (v) {
+				a_paused ? v->Stop() : v->Start();
+			}
+		}
+		for (auto& [name, l] : g_loops) {
+			if (l.voice) {
+				a_paused ? l.voice->Stop() : l.voice->Start();
+			}
+		}
+	}
+
 	void SetMuted(bool a_muted) { g_muted = a_muted; }
 	bool Muted() { return g_muted; }
 }

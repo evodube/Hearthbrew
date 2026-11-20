@@ -635,6 +635,16 @@ namespace Overlay
 
 	bool GameCursorShown() { return g_gameCur.load(); }
 
+	bool GameFocused()
+	{
+		const HWND w = g_hwnd;
+		if (!w) {
+			return true;
+		}
+		const HWND fg = GetForegroundWindow();
+		return fg == w || GetAncestor(fg, GA_ROOTOWNER) == GetAncestor(w, GA_ROOTOWNER);
+	}
+
 	void OnMenuDisplay()
 	{
 		// drawn from our menu, in the middle of the game's interface, so the menus above ours (the game's cursor) draw

@@ -12,6 +12,7 @@
 // You should have received a copy of the GNU General Public License along with this program (LICENSE.txt).
 // If not, see <https://www.gnu.org/licenses/>.
 
+#include "SteamOverlay.h"
 #include "Menu.h"
 #include "Config.h"
 #include "Brew.h"
@@ -110,6 +111,7 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kDataLoaded:
 			Render3D::Prewarm();  // (the lab's shaders, compiled in the background)
+			SteamOverlay::Init();
 			Brew::OnDataLoaded();
 			if (SafeInstallPresentHook()) {
 				spdlog::info("Present hook installed");

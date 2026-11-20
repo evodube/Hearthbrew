@@ -36,6 +36,7 @@ namespace Overlay
 	bool InstallInputSink();
 	void OnPresent(IDXGISwapChain* a_swapChain);
 	void OnMenuDisplay();     // from the lab menu's turn in the interface's drawing
+	bool GameFocused();       // the game's window in front (not alt-tabbed away)
 	bool GameCursorShown();   // the game's own cursor (or a cursor mod's) is up and ours follows it
 	int  SehFilter(EXCEPTION_POINTERS* a_info, const char* a_where);
 	std::string ToUtf8(const std::wstring& a_w);
