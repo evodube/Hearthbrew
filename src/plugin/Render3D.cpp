@@ -686,6 +686,36 @@ FSOut VSFull(uint id : SV_VertexID)
 SamplerState smpClamp : register(s2);
 cbuffer PassCB : register(b2) { float4 passArgs; };  // xy texel, z amount, w direction/strength
 
+// The colour a texture mostly is (a potion's liquid): read across a small mip of it, its colourful texels counted
+// most, the near-black and the grey hardly at all. Alpha: 1 when it had colour to go by, 0 when it was all grey (then
+// the plain average).
+float4 PSAverage(FSOut i) : SV_Target
+{
+	uint w, h, mips;
+	texDiffuse.GetDimensions(0, w, h, mips);
+	uint lv = 0;
+	[loop] while (lv + 1 < mips && max(w >> lv, 1u) > 64) {
+		++lv;
+	}
+	const uint lw = max(w >> lv, 1u), lh = max(h >> lv, 1u);
+	const uint sx = max(lw / 64, 1u), sy = max(lh / 64, 1u);
+	float3 sum = 0, plain = 0;
+	float  ws = 0, n = 0;
+	[loop] for (uint y = sy / 2; y < lh; y += sy) {
+		[loop] for (uint x = sx / 2; x < lw; x += sx) {
+			const float3 t = texDiffuse.Load(int3(x, y, lv)).rgb;
+			const float  mx = max(t.r, max(t.g, t.b)), mn = min(t.r, min(t.g, t.b));
+			const float  sat = mx > 0.02 ? (mx - mn) / mx : 0;
+			const float  wgt = sat * sat * smoothstep(0.04, 0.2, mx);
+			sum += t * wgt;
+			ws += wgt;
+			plain += t;
+			n += 1;
+		}
+	}
+	return ws > n * 0.02 ? float4(sum / ws, 1) : float4(plain / max(n, 1), 0);
+}
+
 float4 PSDown(FSOut i) : SV_Target
 {
 	float2 t = passArgs.xy;
@@ -839,6 +869,16 @@ float4 PSComposite(FSOut i) : SV_Target
 		ID3D11PixelShader*  g_psSprite = nullptr;
 		ID3D11PixelShader*  g_psDown = nullptr;
 		ID3D11PixelShader*  g_psBlur = nullptr;
+		ID3D11PixelShader*  g_psAverage = nullptr;
+		// a texture's colour, asked for from the main thread, read here (a 1x1 target, read back the next frame)
+		std::mutex                  g_avgMtx;
+		ID3D11ShaderResourceView*   g_avgAsk = nullptr;   // (a reference held)
+		bool                        g_avgPending = false;  // drawn, to be read next frame
+		bool                        g_avgHave = false;
+		float                       g_avgOut[4]{};
+		ID3D11Texture2D*            g_avgTex = nullptr;
+		ID3D11Texture2D*            g_avgStage = nullptr;
+		ID3D11RenderTargetView*     g_avgRTV = nullptr;
 		ID3D11PixelShader*  g_psBack = nullptr;
 		ID3D11PixelShader*  g_psComposite = nullptr;
 		std::vector<char>   g_vsCode;
@@ -980,7 +1020,7 @@ float4 PSComposite(FSOut i) : SV_Target
 				return ok;
 			};
 			if (!vs("VSMain", &g_vs, true) || !vs("VSShadow", &g_vsShadow, false) || !vs("VSShadowCut", &g_vsShadowCut, false) || !vs("VSFull", &g_vsFull, false) || !vs("VSSprite", &g_vsSprite, false) ||
-				!ps("PSMain", &g_ps) || !ps("PSCut", &g_psCut) || !ps("PSSolid", &g_psSolid) || !ps("PSParity", &g_psParity) || !ps("PSParityBack", &g_psParityBack) || !ps("PSShadowCut", &g_psShadowCut) || !ps("PSSprite", &g_psSprite) || !ps("PSDown", &g_psDown) || !ps("PSBlur", &g_psBlur) || !ps("PSBack", &g_psBack) ||
+				!ps("PSMain", &g_ps) || !ps("PSCut", &g_psCut) || !ps("PSSolid", &g_psSolid) || !ps("PSParity", &g_psParity) || !ps("PSParityBack", &g_psParityBack) || !ps("PSShadowCut", &g_psShadowCut) || !ps("PSSprite", &g_psSprite) || !ps("PSDown", &g_psDown) || !ps("PSBlur", &g_psBlur) || !ps("PSAverage", &g_psAverage) || !ps("PSBack", &g_psBack) ||
 				!ps("PSComposite", &g_psComposite)) {
 				return false;
 			}
@@ -1554,7 +1594,7 @@ float4 PSComposite(FSOut i) : SV_Target
 			return;
 		}
 		std::thread([] {
-			static const std::pair<const char*, const char*> kAll[] = { { "VSMain", "vs_5_0" }, { "VSShadow", "vs_5_0" }, { "VSShadowCut", "vs_5_0" }, { "VSFull", "vs_5_0" },
+			static const std::pair<const char*, const char*> kAll[] = { { "VSMain", "vs_5_0" }, { "VSShadow", "vs_5_0" }, { "VSShadowCut", "vs_5_0" }, { "VSFull", "vs_5_0" }, { "PSAverage", "ps_5_0" },
 				{ "VSSprite", "vs_5_0" }, { "PSMain", "ps_5_0" }, { "PSCut", "ps_5_0" }, { "PSSolid", "ps_5_0" }, { "PSParity", "ps_5_0" }, { "PSParityBack", "ps_5_0" },
 				{ "PSShadowCut", "ps_5_0" }, { "PSSprite", "ps_5_0" }, { "PSDown", "ps_5_0" }, { "PSBlur", "ps_5_0" }, { "PSBack", "ps_5_0" }, { "PSComposite", "ps_5_0" } };
 			for (const auto& [e, t] : kAll) {
@@ -1570,6 +1610,30 @@ float4 PSComposite(FSOut i) : SV_Target
 	{
 		std::lock_guard lk(g_mtx);
 		g_frame = Frame{};
+	}
+
+	void RequestAverage(ID3D11ShaderResourceView* a_tex)
+	{
+		std::lock_guard lk(g_avgMtx);
+		if (g_avgAsk) {
+			g_avgAsk->Release();
+			g_avgAsk = nullptr;
+		}
+		g_avgHave = false;
+		if (a_tex) {
+			a_tex->AddRef();
+			g_avgAsk = a_tex;
+		}
+	}
+
+	bool AverageResult(float (&a_out)[4])
+	{
+		std::lock_guard lk(g_avgMtx);
+		if (!g_avgHave || g_avgAsk || g_avgPending) {
+			return false;
+		}
+		std::memcpy(a_out, g_avgOut, sizeof(a_out));
+		return true;
 	}
 
 	void RequestMeasure(std::uint64_t a_id, ID3D11Buffer* a_vb, std::uint64_t a_desc, std::uint32_t a_count)
@@ -1748,6 +1812,46 @@ float4 PSComposite(FSOut i) : SV_Target
 		c->OMSetDepthStencilState(g_dsOff, 0);
 		ID3D11SamplerState* smp[3] = { g_smpWrap, g_smpShadow, g_smpClamp };
 		c->PSSetSamplers(0, 3, smp);
+
+		// a texture's colour asked for: read back what was drawn last frame, then draw any new one
+		{
+			std::lock_guard al(g_avgMtx);
+			if (g_avgPending && g_avgStage) {
+				D3D11_MAPPED_SUBRESOURCE m{};
+				if (SUCCEEDED(c->Map(g_avgStage, 0, D3D11_MAP_READ, 0, &m))) {
+					std::memcpy(g_avgOut, m.pData, sizeof(g_avgOut));
+					c->Unmap(g_avgStage, 0);
+					g_avgHave = true;
+				}
+				g_avgPending = false;
+			}
+			if (g_avgAsk) {
+				if (!g_avgTex) {
+					D3D11_TEXTURE2D_DESC td{};
+					td.Width = td.Height = 1;
+					td.MipLevels = td.ArraySize = 1;
+					td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+					td.SampleDesc.Count = 1;
+					td.Usage = D3D11_USAGE_DEFAULT;
+					td.BindFlags = D3D11_BIND_RENDER_TARGET;
+					if (SUCCEEDED(a_dev->CreateTexture2D(&td, nullptr, &g_avgTex))) {
+						a_dev->CreateRenderTargetView(g_avgTex, nullptr, &g_avgRTV);
+					}
+					td.Usage = D3D11_USAGE_STAGING;
+					td.BindFlags = 0;
+					td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+					a_dev->CreateTexture2D(&td, nullptr, &g_avgStage);
+				}
+				if (g_avgRTV && g_avgStage && g_psAverage) {
+					const float none[4]{};
+					FullScreen(c, g_avgRTV, 1, 1, g_psAverage, g_avgAsk, none, g_bsOpaque);
+					c->CopyResource(g_avgStage, g_avgTex);
+					g_avgPending = true;
+				}
+				g_avgAsk->Release();
+				g_avgAsk = nullptr;
+			}
+		}
 
 		// 1. the world behind: blurred and darkened, as Skyrim's menus do
 		if (layer) {

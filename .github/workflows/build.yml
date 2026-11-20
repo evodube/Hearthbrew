@@ -91,7 +91,7 @@ jobs:
           Set-Content -Path shader.hlsl -Value $hlsl
           $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
           $fail = 0
-          foreach ($e in @('VSMain:vs_5_0','VSShadow:vs_5_0','VSFull:vs_5_0','VSSprite:vs_5_0','VSShadowCut:vs_5_0','PSMain:ps_5_0','PSCut:ps_5_0','PSSolid:ps_5_0','PSParity:ps_5_0','PSParityBack:ps_5_0','PSShadowCut:ps_5_0','PSSprite:ps_5_0','PSDown:ps_5_0','PSBlur:ps_5_0','PSBack:ps_5_0','PSComposite:ps_5_0')) {
+          foreach ($e in @('VSMain:vs_5_0','VSShadow:vs_5_0','VSFull:vs_5_0','VSSprite:vs_5_0','VSShadowCut:vs_5_0','PSMain:ps_5_0','PSCut:ps_5_0','PSSolid:ps_5_0','PSParity:ps_5_0','PSParityBack:ps_5_0','PSShadowCut:ps_5_0','PSSprite:ps_5_0','PSDown:ps_5_0','PSBlur:ps_5_0','PSAverage:ps_5_0','PSBack:ps_5_0','PSComposite:ps_5_0')) {
             $entry, $target = $e.Split(':')
             & $fxc.FullName /nologo /E $entry /T $target /Fo NUL shader.hlsl 2>&1 | Tee-Object -FilePath logs/shaders.txt -Append
             if ($LASTEXITCODE -ne 0) { Write-Output "::error::shader $entry failed"; $fail = 1 }

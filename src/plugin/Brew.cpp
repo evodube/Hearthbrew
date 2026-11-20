@@ -884,8 +884,44 @@ namespace Brew
 
 		// The vial is the potion the game brewed, by its own mesh: so it's the bottle you'll get, whatever replaced it.
 		// Its cork (a part named for one) and what's modelled inside it (a part named for the liquid) are found by name.
+		// The brew's colour from the potion's own liquid (its texture's colour, whatever mod made it): asked for once its
+		// bottle's sorted, then in a frame or two; until then (and with no bottle of its own) the colour its effect suggests
+		int g_liqAsk = 0;  // 0 not yet asked, 1 asked, 2 in
+
+		void LiquidColour()
+		{
+			if (!P.vialPotion || P.potState == 0 || g_liqAsk == 2) {
+				return;
+			}
+			if (g_liqAsk == 0) {
+				if (auto* srv = Scene::Skin(P.potState == 1 ? P.potFill : P.potGlass)) {
+					Render3D::RequestAverage(srv);
+					g_liqAsk = 1;
+				}
+				return;
+			}
+			float c[4];
+			if (!Render3D::AverageResult(c)) {
+				return;
+			}
+			g_liqAsk = 2;
+			const float mx = (std::max)({ c[0], c[1], c[2] });
+			if (mx < 0.02f) {
+				spdlog::info("Lab: the potion's liquid came out black; keeping the colour its effect suggests");
+				return;
+			}
+			// as bright as the brews are drawn (its hue kept): a colourful one up to 0.85, a clear or grey one paler
+			const float k = std::clamp((c[3] > 0.5f ? 0.85f : 0.8f) / mx, 0.5f, 5.0f);
+			for (int i = 0; i < 3; ++i) {
+				g_brew.colour[i] = std::clamp(c[i] * k, 0.0f, 1.0f);
+			}
+			spdlog::info("Lab: the brew's colour from the potion's own liquid: {:.2f} {:.2f} {:.2f}{}", g_brew.colour[0], g_brew.colour[1],
+				g_brew.colour[2], c[3] > 0.5f ? "" : " (a clear one)");
+		}
+
 		void PotionVial()
 		{
+			g_liqAsk = 0;
 			P.vialPotion = false;
 			P.potCorked = false;
 			P.potState = 0;
@@ -3288,6 +3324,7 @@ namespace Brew
 				Scene::Hide(P.vial, true);
 				Scene::Hide(P.vialCollar, true);
 				Scene::Hide(P.vialLiquid, true);
+				LiquidColour();
 				Pose p;
 				if (P.potState == 0) {
 					Vec3 mn, mx;
@@ -3337,6 +3374,15 @@ namespace Brew
 						}
 						fl.lift[0] = fl.lift[1] = fl.lift[2] = 0.8f;
 						fl.lift[3] = static_cast<float>(cloud * 0.35);  // muddied by the cloudy runs let in
+						fl.shadow = false;
+						fl.occludes = false;
+					} else if (P.potState == 1 && P.potFill >= 0 && !Scene::Skin(P.potFill)) {
+						// (drawn, but cut away entirely, so its texture's known: the brew's colour is read from it)
+						Apply(P.potFill, p);
+						Scene::Hide(P.potFill, false);
+						auto& fl = Scene::LookOf(P.potFill);
+						std::memset(fl.clips, 0, sizeof(fl.clips));
+						fl.clips[0][2] = 1.0f, fl.clips[0][3] = -1.0e6f;
 						fl.shadow = false;
 						fl.occludes = false;
 					} else {
