@@ -3870,7 +3870,7 @@ namespace Brew
 				FinenessMeter(W, H, PasterAt() + Vec3{ 0, 0, L::kMortarRim * L::kPasteK + 5.5 }, g_flask->At(g_inPaster), false);
 			}
 			if (g_onBoard >= 0 && g_onBoard < g_flask->Count() && g_inPaster != g_onBoard) {
-				FinenessMeter(W, H, BoardAt() + Vec3{ 0, 0, 4.5 }, g_flask->At(g_onBoard), true);
+				FinenessMeter(W, H, BoardAt() - Vec3{ 0, L::kBoardD * 0.5 + 1.6, 0 }, g_flask->At(g_onBoard), true);  // (below the board, clear of what's on it)
 			}
 		}
 
