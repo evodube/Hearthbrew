@@ -3297,7 +3297,7 @@ namespace Brew
 					P.potScale = p.s;
 					Apply(P.potGlass, p);
 					// a clean heart fills it to about four fifths
-					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads) * 0.85, 0.0, 0.95);
+					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads) * 0.95, 0.0, 0.95);  // (a tenth fuller)
 					const double cloud = g_flask->InVial() > 0.0 ? Clamp(g_flask->CutInVial() / g_flask->InVial() * 2.5, 0.0, 1.0) : 0.0;
 					Vec3         gmn, gmx;
 					Scene::Bounds(P.potGlass, gmn, gmx);
@@ -3360,7 +3360,7 @@ namespace Brew
 				// what's in it: the inside of its body filled to the level (one of its fill steps), clear or clouded by
 				// what's been let in
 				{
-					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads), 0.0, 1.0);
+					const double fill = Clamp(g_flask->InVial() / (hb::Flask::kTails - hb::Flask::kHeads) * 1.1, 0.0, 1.0);  // (a tenth fuller)
 					const int    level = fill < 0.02 || Game(Kit::Role::Vial) ? 0 : std::clamp(static_cast<int>(std::lround(fill * 16.0)), 1, 16);
 					if (level != P.vialLevel) {
 						Scene::Remove(P.vialLiquid);
@@ -3809,7 +3809,7 @@ namespace Brew
 				return;
 			}
 			auto*       dl = ImGui::GetBackgroundDrawList();
-			const float y = S(28);  // (at the top, in the middle: easier to see)
+			const float y = S(74);  // (near the top, in the middle: easier to see)
 			const float tw = Measure(F.sans, h, 0.02f);
 			Shadow(dl, ImVec2(W * 0.5f - tw * 0.5f - S(30), y - S(8)), ImVec2(W * 0.5f + tw * 0.5f + S(30), y + F.sans->FontSize + S(8)), S(12), 0.55f);
 			TextC(dl, F.sans, W * 0.5f, y, kWhite, h, 0.02f, 0.8f);
@@ -3864,10 +3864,10 @@ namespace Brew
 				return;
 			}
 			if (g_inMortar >= 0 && g_inMortar < g_flask->Count()) {
-				FinenessMeter(W, H, MortarAt() + Vec3{ 0, 0, L::kMortarRim + 5.5 }, g_flask->At(g_inMortar), false);
+				FinenessMeter(W, H, MortarAt() + Vec3{ 0, 0, L::kMortarRim + 9.0 }, g_flask->At(g_inMortar), false);
 			}
 			if (g_inPaster >= 0 && g_inPaster < g_flask->Count()) {
-				FinenessMeter(W, H, PasterAt() + Vec3{ 0, 0, L::kMortarRim * L::kPasteK + 5.5 }, g_flask->At(g_inPaster), false);
+				FinenessMeter(W, H, PasterAt() + Vec3{ 0, 0, L::kMortarRim * L::kPasteK + 9.0 }, g_flask->At(g_inPaster), false);
 			}
 			if (g_onBoard >= 0 && g_onBoard < g_flask->Count() && g_inPaster != g_onBoard) {
 				FinenessMeter(W, H, BoardAt() - Vec3{ 0, L::kBoardD * 0.5 + 1.6, 0 }, g_flask->At(g_onBoard), true);  // (below the board, clear of what's on it)

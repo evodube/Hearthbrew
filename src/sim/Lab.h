@@ -77,8 +77,8 @@ namespace hb
 		// the middle, in the mesh) out to the foot's edge
 		constexpr double kBaseScale = (kBaseR - 0.45) / 52.5, kBaseFoot = kPlinthH - 12.0 * kBaseScale;
 		// the burner (its middle, its pot's top where the coals lie inside its cage)
-		constexpr double kBurnerX = kAppX + 7.85 * kAppScale, kBurnerY = kAppY + 111.95 * kAppScale, kFlameZ = kAppZ + 92.0 * kAppScale;
-		constexpr double kPanR = 1.25, kPanLow = kFlameZ - 0.2, kPanHigh = kPanLow, kCoalZ = 0.3;  // (the coals, inside the cage)
+		constexpr double kBurnerX = kAppX + 7.85 * kAppScale, kBurnerY = kAppY + 111.95 * kAppScale, kFlameZ = kAppZ + 93.8 * kAppScale;
+		constexpr double kPanR = 1.25, kPanLow = kFlameZ - 0.2, kPanHigh = kPanLow, kCoalZ = 0.3;  // (the coals, on the grate on the burner's top rim: in sight)
 		constexpr double kHandleDeg = 270.0;  // (the burner's air vent: a slide on the front of its pot, kDamperZ up)
 		constexpr double kDamperZ = kAppZ + 76.0 * kAppScale;
 		constexpr double kPostX = kBurnerX, kPostY = kBurnerY + 5.0;  // (unused)
