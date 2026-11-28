@@ -389,6 +389,8 @@ namespace Brew
 		Vec3   BellowsBodyAt() { return BellowsAt() + RotZ(BellowsYaw()).Rotate(Vec3{ -3.6, 0, 0.5 }); }
 		Vec3   TaperRestTip() { return { L::kTaperX + 4.8, L::kTaperY + 1.4, 0.15 }; }
 		constexpr double kTaperLen = 5.0;
+		constexpr double kTaperGrip = 3.6;  // held this far back from its tip (the mouse at your fingers, the tip out ahead, in sight)
+		Quat             TaperHeldQ() { return RotZ(1.25) * RotY(0.8); }  // held from the front, its end down toward what it's lighting
 		double TaperZ();  // the carried taper's end: at the height of the candle's flame (where you'd light it)
 		Vec3   ResultAt() { return { L::kVialAsideX, L::kVialAsideY, 0.0 }; }  // the finished potion: where the vial stands aside
 		Vec3   CorkAt() { return { L::kVialAsideX + 3.2, L::kVialAsideY - 1.5, 0.45 }; }
@@ -2057,19 +2059,22 @@ namespace Brew
 				break;
 			case Hold::Taper:
 				{
-					// at the candle's flame's height by the candle, the coals' over the burner (between, between)
-					double z = g_carry.z;
-					for (int it = 0; it < 2; ++it) {
-						if (!OnPlane(mx, my, z, x, y)) {
+					// held by its end: the mouse at your fingers, its tip out ahead of them (what lights). The tip at the
+					// candle's flame's height by the candle, the coals' over the burner (between, between)
+					const Vec3 d = TaperHeldQ().Rotate(Vec3{ kTaperGrip, 0, 0 });
+					double     z = g_carry.z;
+					for (int it = 0; it < 3; ++it) {
+						if (!OnPlane(mx, my, z - d.z, x, y)) {
 							break;
 						}
+						const double tx = x + d.x, ty = y + d.y;
 						const Vec3   cf = CandleFlameAt();
-						const double dc = std::hypot(x - cf.x, y - cf.y), db = std::hypot(x - L::kBurnerX, y - L::kBurnerY);
+						const double dc = std::hypot(tx - cf.x, ty - cf.y), db = std::hypot(tx - L::kBurnerX, ty - L::kBurnerY);
 						const double w = Smooth(Clamp(dc / (std::max)(0.01, dc + db) * 1.6 - 0.3, 0.0, 1.0));
 						z = cf.z + (CoalTopAt().z + 0.4 - cf.z) * w;
 					}
-					if (OnPlane(mx, my, z, x, y)) {
-						g_carry = { x, y, z };
+					if (OnPlane(mx, my, z - d.z, x, y)) {
+						g_carry = { x + d.x, y + d.y, z };
 					}
 				}
 				break;
@@ -3181,7 +3186,7 @@ namespace Brew
 				Vec3 tip;
 				Quat q;
 				if (g_hold == Hold::Taper) {
-					q = RotZ(1.25) * RotY(0.8);  // held from the front, its end down toward what it's lighting
+					q = TaperHeldQ();
 					tip = g_carry;
 				} else {
 					q = RotZ(0.28);
@@ -3620,8 +3625,8 @@ namespace Brew
 				return "Over the grate on top of the burner, under the flask: let go to drop it on";
 			}
 			if (g_hold == Hold::Taper) {
-				return g_taperLit ? (g_brazier.Lit() ? "The coals are lit: let go to put the taper down" : "Hold the lit taper over the coals in the pan") :
-				                    "Hold the taper's end in the candle's flame to light it";
+				return g_taperLit ? (g_brazier.Lit() ? "The coals are lit: let go to put the taper down" : "Hold the lit tip over the coals on the burner's grate") :
+				                    "You hold it by its end: put its tip (out ahead of your hand) in the candle's flame to light it";
 			}
 			if (g_hold == Hold::Bellows) {
 				return "A pump of the bellows: the coals flare, then settle";
