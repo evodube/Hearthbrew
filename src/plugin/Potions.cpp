@@ -249,6 +249,20 @@ namespace Potions
 			spdlog::info("Brewed {} ({:08X})", a_potion->GetName() ? a_potion->GetName() : "?", a_potion->GetFormID());
 			// a frame later: every ingredient's taken from the pack by then
 			SKSE::GetTaskInterface()->AddTask([] {
+				// testing: the ingredients given back (one of each, as the lab takes), so it's free to brew again
+				if (Config::Get().freeIngredients) {
+					std::vector<RE::TESBoundObject*> back;
+					{
+						std::lock_guard lk(g_mtx);
+						back = g_used;
+					}
+					if (auto* pc = RE::PlayerCharacter::GetSingleton()) {
+						for (auto* f : back) {
+							pc->AddObjectToContainer(f, nullptr, 1, nullptr);
+						}
+						spdlog::info("FreeIngredients: {} ingredients given back", back.size());
+					}
+				}
 				if (g_onBrewed) {
 					g_onBrewed();
 				}
