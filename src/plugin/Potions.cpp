@@ -505,14 +505,18 @@ namespace Potions
 			set(0.82f, 0.56f, 0.12f);
 			return Prep::Liquid;
 		}
-		if (word({ "dust", "salts", "salt", "powder", "powdered", "meal", "sand", "pollen", "ashes", "sugar" }) || n.find("bone meal") != std::string::npos) {
+		if (word({ "dust", "salts", "salt", "powder", "powdered", "meal", "sand", "pollen", "ashes", "sugar" }) || n.find("bone meal") != std::string::npos ||
+			n.find("spawn ash") != std::string::npos) {
 			return Prep::Powder;
 		}
 		// chopped with a knife: mushrooms and fungus, and the soft parts of creatures (hearts, flesh, ears, tails ...)
 		if (word({ "mushroom", "mushrooms", "amanita", "stool", "lichen", "tapinella", "pholiota", "fungus", "fungal", "shroom", "puffball",
 				"blisterwort", "rot" }) ||
-			n.find("parasol") != std::string::npos || n.find("white cap") != std::string::npos || n.find("bleeding crown") != std::string::npos ||
-			n.find("spawn ash") != std::string::npos) {
+			n.find("parasol") != std::string::npos || n.find("white cap") != std::string::npos || n.find("bleeding crown") != std::string::npos) {
+			return Prep::Chop;
+		}
+		// fish, and the soft-bodied creatures: chopped
+		if (word({ "fish", "longfin", "spadetail", "histcarp", "betty", "perch", "salmon", "trout", "carp", "bee", "thorax", "antennae", "antenna" })) {
 			return Prep::Chop;
 		}
 		if (word({ "heart", "flesh", "meat", "tail", "toe", "eye", "hide", "liver", "tongue" }) && !word({ "dragon" })) {
@@ -602,6 +606,20 @@ namespace Potions
 			return 0.15;
 		}
 		return -1.0;  // (nothing to go by)
+	}
+
+	bool PasteOf(const std::string& a_name)
+	{
+		// crushed in the mortar to a paste, not a powder: the soft and the fibrous, the roots
+		static const char* const kPaste[] = { "garlic", "hanging moss", "honeycomb", "dragon's tongue", "elves ear", "beehive husk", "canis root",
+			"crimson nirnroot", "grass pod", "jarrin root", "nirnroot", "taproot", "trama root", "creep cluster" };
+		const auto n = Lower(a_name);
+		for (const char* k : kPaste) {
+			if (n == k) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool PowderColour(const std::string& a_name, float (&a_out)[3])
@@ -801,7 +819,7 @@ namespace Potions
 			{
 				const auto n = Lower(i.name);
 				i.bulb = n.find("garlic") != std::string::npos;
-				i.paste = i.bulb;
+				i.paste = i.prep == Prep::Grind && (i.bulb || PasteOf(i.name));
 			}
 			bool hardKnown = false;
 			double hard = Hardness(i.name, hardKnown);
@@ -812,7 +830,7 @@ namespace Potions
 				}
 			}
 			// (a liquid mixes in at once, a powder nearly so: they go in last; a paste wants crushing smooth)
-			i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : i.paste ? 0.9 : hard;
+			i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : i.bulb ? 0.9 : hard;
 			// set by hand: wins over every guess
 			const Override* o = nullptr;
 			if (auto it = g_byForm.find(used->GetFormID()); it != g_byForm.end()) {

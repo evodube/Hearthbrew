@@ -64,6 +64,7 @@ namespace Potions
 	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3], bool& a_known);  // known: its name said
 	Prep   PrepOfModel(const std::string& a_model, float (&a_colour)[3], bool& a_known);  // by its mesh's file name
 	double HardnessOfModel(const std::string& a_model);  // -1: nothing to go by
+	bool   PasteOf(const std::string& a_name);  // crushed to a paste in the mortar (garlic, roots, moss, honeycomb ...)
 	bool   PowderColour(const std::string& a_name, float (&a_out)[3]);  // what it grinds to, if it's known
 
 	// SKSE co-save: which created potions are ours, and their names

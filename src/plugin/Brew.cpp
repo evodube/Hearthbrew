@@ -618,7 +618,11 @@ namespace Brew
 			};
 			const char* tex = "mushroom";
 			float       c[3] = { 0.92f, 0.88f, 0.78f };
-			if (has({ "heart" })) {
+			if (has({ "longfin", "spadetail", "histcarp", "betty", "perch", "salmon", "trout", "carp", "fish" })) {
+				tex = "ear", c[0] = 0.94f, c[1] = 0.8f, c[2] = 0.74f;  // (pale pink fish flesh)
+			} else if (has({ "bee", "thorax", "antenna" })) {
+				tex = "fungus", c[0] = 0.86f, c[1] = 0.74f, c[2] = 0.42f;  // (an insect's soft insides)
+			} else if (has({ "heart" })) {
 				tex = "heart", c[0] = 0.48f, c[1] = 0.08f, c[2] = 0.1f;
 			} else if (has({ "eye" })) {
 				tex = "eye", c[0] = 0.3f, c[1] = 0.26f, c[2] = 0.22f;
