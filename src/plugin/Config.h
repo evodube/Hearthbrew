@@ -36,8 +36,8 @@ namespace Config
 		float mouseSpeed = 1.0f;
 		float uiScale = 1.0f;
 		bool  sound = true;         // all of the lab's sounds
-		float volume = 0.6f;        // the lab: the pestle, the pouring, the drops
-		float ambience = 0.3f;      // the loops: the flame, the simmer, the boil
+		float volume = 0.5f;        // the lab: the pestle, the pouring, the drops
+		float ambience = 0.16f;      // the loops: the flame, the simmer, the boil
 		float effectsVolume = 1.0f; // menu clicks
 		// each sound on its own (by its file's name, without the take number): 1 as it is, 0 off, up to 2
 		std::map<std::string, float> soundLevels;

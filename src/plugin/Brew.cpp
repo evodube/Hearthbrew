@@ -1863,7 +1863,9 @@ namespace Brew
 							Audio::Take("egg_", 0.7f, 0.05f);
 						} else {
 							Spray(DishAt(d) + Vec3{ 0, 0, 2.5 }, in.Liquid() ? 10 : 24, in.Liquid() ? col : dust, 0.8, -1.0, in.Liquid() ? 0.12f : 0.08f, 0.9);
-							Audio::Take(in.Liquid() ? "plop_" : "pour_", 0.7f);
+							if (in.Liquid()) {
+								Audio::Take("plop_", 0.7f);  // (a powder goes onto its dish in silence)
+							}
 							if (in.Liquid()) {
 								Audio::Take("clink_", 0.35f);  // (the stopper)
 							}
@@ -1895,8 +1897,7 @@ namespace Brew
 					in.dish = g_overDish;
 					in.left = kDishFull;
 					const float col[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
-					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 24, col, 1.0, -1.0, 0.08f, 0.9);
-					Audio::Take("pour_", 0.7f);
+					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 24, col, 1.0, -1.0, 0.08f, 0.9);  // (tipped out in silence)
 					g_inMortar = -1;
 				} else if (g_overDish >= 0) {
 					Toast("That dish already has a powder in it");
