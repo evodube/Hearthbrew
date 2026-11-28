@@ -338,7 +338,7 @@ static void TestLiquid()
 	const double e[2] = { 0.05, 0.1 };
 	const bool   none[2] = { false, false };
 	Flask        f(e, 2, none);
-	CHECK(f.Score().count == 4, "nothing ground: no grind or paste line, and no order line (%d lines)", f.Score().count);
+	CHECK(f.Score().count == 3, "nothing ground: no grind, paste, measure or order line (%d lines)", f.Score().count);
 }
 
 static void TestSealed()

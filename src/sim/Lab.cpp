@@ -349,7 +349,7 @@ namespace hb
 	{
 		// only what this recipe asked for: a line for something that wasn't done is left out (weight < 0)
 		Line   lines[7];
-		double w[7] = { 1.0, 1.0, 0.6, -1.0, 1.0, 0.8, 1.4 };
+		double w[7] = { 1.0, 1.0, -1.0, -1.0, 1.0, 0.8, 1.4 };  // (the measure and the order: not shown, not counted)
 
 		// the grind (the powders) and the paste (what's chopped and mashed, or crushed): a liquid, or a powder already,
 		// isn't either

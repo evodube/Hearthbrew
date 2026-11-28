@@ -112,8 +112,8 @@ namespace Brew
 			Bellows,     // pumping the bellows
 			Vial,        // slid under the spout or away
 			Squeeze,     // (unused)
-			Muddle,      // the juicing bowl's pestle, crushing berries
-			Juicer,      // the juicing bowl, carried to a dish to tip the juice in
+			Muddle,      // the green mortar's pestle, crushing berries
+			Juicer,      // the green mortar, carried to a dish to tip the juice in
 			Cork,        // carried to the vial's mouth to stopper it
 			Stopper      // the flask's stopper, carried up to its mouth to seal it (or taken out)
 		};
@@ -169,7 +169,7 @@ namespace Brew
 				Mortar,
 				Board,   // on the cutting board, being chopped
 				Paster,  // in the paste mortar, being mashed
-				Juicer,  // in the juicing bowl, being crushed
+				Juicer,  // in the green mortar, being crushed
 				Dish
 			} at = At::Rack;
 			int    dish = -1;
@@ -280,8 +280,8 @@ namespace Brew
 		constexpr double kBoardCarryZ = 9.0;  // the board's held this high: above the mortars, its right end over one
 		constexpr double kChopLen = 4.4;  // what's chopped, laid along the board
 		constexpr int    kMaxBits = 8;    // pieces drawn (more strokes mince them smaller)
-		int    g_inJuicer = -1;  // the berries in the juicing bowl
-		Vec3   g_muddleTip;      // the juicing bowl's pestle's end
+		int    g_inJuicer = -1;  // the berries in the green mortar
+		Vec3   g_muddleTip;      // the green mortar's pestle's end
 		Vec3   g_pestleTip;
 		double g_travel = 0.0;   // pestle travel since the last grinding sound
 		double g_grabY = 0.0;
@@ -345,6 +345,8 @@ namespace Brew
 		// ---------------------------------------------------------------- where things are
 		Vec3   MortarAt() { return { L::kMortarX, L::kMortarY, 0.0 }; }
 		Vec3   JuicerAt() { return { L::kJuicerX, L::kJuicerY, 0.0 }; }
+		double JuicerK() { return L::kJuicerR / L::kMortarR; }                // the juicing mortar: ours, this much the size
+		double JuicerFloor() { return (L::kMortarFloor + 0.2) * JuicerK(); }  // its floor, inside
 		Vec3   BoardAt() { return { L::kBoardX, L::kBoardY, 0.0 }; }
 		Vec3   KnifeRestAt() { return { L::kKnifeX, L::kKnifeY, 0.0 }; }
 		// the board's left end: where it's picked up (Hearthcooking's), the knife over the rest of it
@@ -845,48 +847,6 @@ namespace Brew
 			return {};
 		}
 
-		// The cheapest fire spell the player knows (aimed, cast by hand: Flames, Firebolt ...), to light the coals with
-		RE::SpellItem* FireSpell(float& a_cost)
-		{
-			auto* pc = RE::PlayerCharacter::GetSingleton();
-			if (!pc) {
-				return nullptr;
-			}
-			RE::SpellItem* best = nullptr;
-			a_cost = 0.0f;
-			auto consider = [&](RE::SpellItem* a_sp) {
-				if (!a_sp || a_sp->GetSpellType() != RE::MagicSystem::SpellType::kSpell) {
-					return;
-				}
-				bool fire = false;
-				for (auto* e : a_sp->effects) {
-					auto* mg = e ? e->baseEffect : nullptr;
-					fire |= mg && mg->data.resistVariable == RE::ActorValue::kResistFire &&
-					        mg->GetArchetype() == RE::EffectSetting::Archetype::kValueModifier;
-				}
-				if (!fire) {
-					return;
-				}
-				const float cost = a_sp->CalculateMagickaCost(pc);
-				if (!best || cost < a_cost) {
-					best = a_sp;
-					a_cost = cost;
-				}
-			};
-			for (auto* sp : pc->GetActorRuntimeData().addedSpells) {
-				consider(sp);
-			}
-			if (auto* npc = pc->GetActorBase(); npc && npc->actorEffects) {
-				for (std::uint32_t k = 0; k < npc->actorEffects->numSpells; ++k) {
-					consider(npc->actorEffects->spells[k]);
-				}
-			}
-			if (best) {
-				a_cost = (std::max)(5.0f, a_cost);  // (a concentration spell's cost is by the second: a second's worth)
-				spdlog::info("Lab: the coals can be lit with {} ({:.0f} magicka)", best->GetName(), a_cost);
-			}
-			return best;
-		}
 
 		// The vial is the potion the game brewed, by its own mesh: so it's the bottle you'll get, whatever replaced it.
 		// Its cork (a part named for one) and what's modelled inside it (a part named for the liquid) are found by name.
@@ -1104,18 +1064,20 @@ namespace Brew
 			if (P.pestle < 0) {
 				P.pestle = Ours("Pestle");
 			}
-			// the juicing bowl and its own pestle, when there are berries to crush
+			// the green mortar and its own pestle, when there are berries to crush
 			bool juice = false;
 			for (const auto& in : g_ings) {
 				juice |= in.Juice();
 			}
 			if (juice) {
-				P.juicer = KitAdd(Kit::Role::Dish);
-				Settle(P.juicer, Kit::Role::Dish, JuicerAt(), { 2 * L::kJuicerR, 2 * L::kJuicerR, 0.0 }, 0.0, false, JuicerAt());
-				if (!Game(Kit::Role::Dish)) {
-					Scene::Place(P.juicer, JuicerAt(), {}, static_cast<float>(L::kJuicerR / L::kDishR));
-				}
+				// a mortar as the others, in a dark green stone
+				P.juicer = Ours("Mortar");
 				P.muddler = Ours("Pestle");
+				Scene::Place(P.juicer, JuicerAt(), {}, static_cast<float>(JuicerK()));
+				for (auto id : { P.juicer, P.muddler }) {
+					auto& jl = Scene::LookOf(id);
+					jl.tint[0] = 0.34f, jl.tint[1] = 0.46f, jl.tint[2] = 0.38f;
+				}
 			}
 			// the cutting board and its knife, when anything's chopped
 			bool chop = false;
@@ -1176,7 +1138,7 @@ namespace Brew
 			P.bellowsLeather = Ours("BellowsLeather");
 			Scene::Place(P.bellowsBase, BellowsAt(), RotZ(BellowsYaw()), 1.0f);
 			P.taper = Ours("Taper");
-			g_fireSpell = FireSpell(g_fireCost);
+			g_fireSpell = nullptr;  // (the coals are lit with the taper alone: no fire spell)
 			// the game's alchemy lab you're at: its mesh and its parts, for the log (to take its apparatus and candles from)
 			if (auto* pc = RE::PlayerCharacter::GetSingleton()) {
 				if (auto furn = pc->GetOccupiedFurniture().get(); furn && furn->GetBaseObject()) {
@@ -1391,7 +1353,7 @@ namespace Brew
 			g_held = -1;
 			g_inMortar = -1;
 			g_inJuicer = -1;
-			g_muddleTip = JuicerAt() + Vec3{ 0.6, 0.5, 0.5 };
+			g_muddleTip = JuicerAt() + Vec3{ 0.6, 0.5, JuicerFloor() };
 			g_pestleTip = MortarAt() + Vec3{ 0.8, 0.4, FloorZ() };
 			g_travel = 0.0;
 			g_head = 0.0;
@@ -1732,7 +1694,7 @@ namespace Brew
 				g_hold = Hold::Pestle;
 				return;
 			}
-			// the juicing bowl: its pestle (by its handle, or anywhere in it with berries in), or the bowl by its rim
+			// the green mortar: its pestle (by its handle, or anywhere in it with berries in), or the bowl by its rim
 			if (P.juicer >= 0) {
 				const Vec3 top = g_muddleTip + Vec3{ 0.2, 0.3, 1.0 }.Normalized() * (L::kPestleLen * 0.85);
 				if (NearScreen(top, mx, my, 1.3, 24.0f) || (g_inJuicer >= 0 && NearScreen(JuicerAt() + Vec3{ 0, 0, 0.6 }, mx, my, L::kJuicerR * 0.6, 26.0f))) {
@@ -1819,7 +1781,7 @@ namespace Brew
 			switch (g_hold) {
 			case Hold::Ingredient:
 				if (g_held >= 0 && g_ings[g_held].Juice()) {
-					// berries: into the juicing bowl, to be crushed
+					// berries: into the green mortar, to be crushed
 					auto& in = g_ings[g_held];
 					in.at = Ing::At::Rack;
 					if (P.juicer >= 0 && g_inJuicer < 0 && NearScreen(JuicerAt() + Vec3{ 0, 0, 0.8 }, mx, my, L::kJuicerR + 0.6, 34.0f)) {
@@ -1828,9 +1790,9 @@ namespace Brew
 						g_inJuicer = g_held;
 						Audio::Take("squish_", 0.35f);
 					} else if (g_inJuicer >= 0) {
-						Toast("Tip the juicing bowl out into a dish first");
+						Toast("Tip the green mortar out into a dish first");
 					} else if (DishUnder(mx, my) >= 0 || OverMortar(mx, my)) {
-						Toast(fmt::format("Crush the {} in the juicing bowl, with its own pestle", in.name));
+						Toast(fmt::format("Crush the {} in the green mortar, with its own pestle", in.name));
 					}
 				} else if (g_held >= 0 && g_ings[g_held].Chops()) {
 					// onto the cutting board, to be chopped
@@ -1975,7 +1937,7 @@ namespace Brew
 					in.at = Ing::At::Dish;
 					in.dish = g_overDish;
 					in.left = kDishFull * Clamp(in.squeezed, 0.0, 1.0);
-					in.squeezed = 1.0;  // (what's left of the berries stays in the juicing bowl's dregs)
+					in.squeezed = 1.0;  // (what's left of the berries stays in the green mortar's dregs)
 					const float col[4] = { in.colour[0], in.colour[1], in.colour[2], 1.0f };
 					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 10, col, 0.6, -1.0, 0.12f, 0.9);
 					Audio::Take("plop_", 0.6f);
@@ -2123,10 +2085,10 @@ namespace Brew
 				}
 				break;
 			case Hold::Muddle:
-				if (OnPlane(mx, my, 0.5, x, y)) {
-					const Vec3   c = JuicerAt() + Vec3{ 0, 0, 0.5 };
+				if (OnPlane(mx, my, JuicerFloor(), x, y)) {
+					const Vec3   c = JuicerAt() + Vec3{ 0, 0, JuicerFloor() };
 					Vec3         d{ x - c.x, y - c.y, 0.0 };
-					const double r = std::hypot(d.x, d.y), lim = L::kJuicerR - 1.1;
+					const double r = std::hypot(d.x, d.y), lim = L::kMortarIn * JuicerK() - 0.6;
 					if (r > lim) {
 						d = d * (lim / r);
 					}
@@ -2806,7 +2768,7 @@ namespace Brew
 					}
 				}
 			}
-			// ---- the juicing bowl: at home, or carried and tipping its juice into a dish; its pestle; the berries in it
+			// ---- the green mortar: at home, or carried and tipping its juice into a dish; its pestle; the berries in it
 			if (P.juicer >= 0) {
 				Vec3 base = JuicerAt();
 				Quat T{};
@@ -2819,30 +2781,19 @@ namespace Brew
 						base = base + Vec3{ 0, 0, 2.0 * g_tipT };
 					}
 				}
-				const double jr = L::kJuicerR / L::kDishR;
-				if (Game(Kit::Role::Dish)) {
-					Pose p;
-					if (FitBox(P.juicer, Kit::Get(Kit::Role::Dish), JuicerAt(), { 2 * L::kJuicerR, 2 * L::kJuicerR, 0.0 }, 0.0, false, p)) {
-						p.pos = base + T.Rotate(p.pos - JuicerAt());
-						p.q = T * p.q;
-						Apply(P.juicer, p);
-					}
-				} else {
-					Scene::Place(P.juicer, base, T, static_cast<float>(jr));
-				}
-				const double jh = DishHeight(P.juicer) * (Game(Kit::Role::Dish) ? 1.0 : jr);
+				Scene::Place(P.juicer, base, T, static_cast<float>(JuicerK()));
 				// its pestle: in your hand crushing, leaning in the bowl, or laid by while the bowl's carried
 				if (g_hold == Hold::Juicer) {
 					LayAlong(P.muddler, JuicerAt() + Vec3{ 2.5, 4.0, 0.5 }, { 1.0, 0.3, 0.0 }, L::kPestleLen * 0.85);
 				} else {
-					const Vec3 off = g_muddleTip - (JuicerAt() + Vec3{ 0, 0, 0.5 });
+					const Vec3 off = g_muddleTip - (JuicerAt() + Vec3{ 0, 0, JuicerFloor() });
 					const Vec3 dir = Vec3{ 0.2 + off.x * 0.06, 0.3 + off.y * 0.06, 1.0 }.Normalized();
 					LayAlong(P.muddler, g_muddleTip + dir * (L::kPestleLen * 0.85 * 0.5), dir, L::kPestleLen * 0.85);
 				}
 				if (g_inJuicer >= 0) {
 					auto&        in = g_ings[g_inJuicer];
 					const double sq = in.squeezed;
-					const Vec3   floor = base + T.Rotate(Vec3{ 0, 0, jh * 0.22 });
+					const Vec3   floor = base + T.Rotate(Vec3{ 0, 0, JuicerFloor() });
 					// the berries, crushed smaller and flatter
 					const Scene::Id b = in.whole >= 0 ? in.whole : in.standIn;
 					if (b >= 0 && sq < 0.97) {
@@ -2931,7 +2882,7 @@ namespace Brew
 					Scene::Hide(in.powder, true);
 				} else {
 					if (in.at != Ing::At::Juicer) {
-						Scene::Hide(in.standIn, true);  // (in the juicing bowl it's drawn there)
+						Scene::Hide(in.standIn, true);  // (in the green mortar it's drawn there)
 					}
 					if (in.at != Ing::At::Mortar) {
 						Scene::Hide(in.cloves, true);
@@ -3589,7 +3540,7 @@ namespace Brew
 				const auto& in = g_ings[i];
 				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) :
 				                  in.paste ? fmt::format("Crush the {} to a paste", in.name) :
-				                  in.Juice() ? fmt::format("Crush the {} in the juicing bowl, the juice into a dish", in.name) :
+				                  in.Juice() ? fmt::format("Crush the {} in the green mortar, the juice into a dish", in.name) :
 				                  in.Chops() ? fmt::format("Chop the {}, then mash it", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
 				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
 				                                fmt::format("The {} into a dish (a powder already)", in.name);
@@ -3670,8 +3621,8 @@ namespace Brew
 			}
 			if (g_inJuicer >= 0) {
 				const auto& in = g_ings[g_inJuicer];
-				return in.squeezed < 0.9 ? fmt::format("Hold the juicing bowl's pestle and crush the {} for their juice", in.name) :
-				                           "Crushed dry. Drag the juicing bowl by its rim to a dish to tip the juice in";
+				return in.squeezed < 0.9 ? fmt::format("Hold the green mortar's pestle and crush the {} for their juice", in.name) :
+				                           "Crushed dry. Drag the green mortar by its rim to a dish to tip the juice in";
 			}
 			if (g_inMortar >= 0) {
 				const auto& r = f.At(g_inMortar);
@@ -3713,7 +3664,7 @@ namespace Brew
 			if (anyRack && !anyDish) {
 				for (const auto& in : g_ings) {
 					if (in.at == Ing::At::Rack && in.Juice() && g_inJuicer < 0) {
-						return fmt::format("Drag the {} into the juicing bowl", in.name);
+						return fmt::format("Drag the {} into the green mortar", in.name);
 					}
 					if (in.at == Ing::At::Rack && in.Chops() && g_onBoard < 0) {
 						return fmt::format("Drag the {} onto the cutting board", in.name);
@@ -4086,9 +4037,9 @@ namespace Brew
 				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
 				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Pick the board up by its left end and hold its right end over the stone mortar to slide the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
 				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
-				"Berries and grapes are juiced: drag them into the juicing bowl, crush them with its own pestle, and tip the juice into a dish.",
+				"Berries and grapes are juiced: drag them into the green mortar, crush them with its own pestle, and tip the juice into a dish.",
 				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
-				"Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, by casting a fire spell at them or with the taper (hold its end in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
+				"Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
 				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
 				"Steep: keep it at a simmer while its colour deepens.",
 				"Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
@@ -4118,7 +4069,7 @@ namespace Brew
 			if (l == "The grind") {
 				return "Each ingredient wants its own grind (the meter by the mortar shows it): petals coarse, roots and bone fine. Stop in the green.";
 			}
-			if (l == "The measure") {
+			if (l == "The measure (unused)") {
 				return "About two thirds of a dish is one dose: not a pinch, not the lot.";
 			}
 			if (l == "The paste") {
