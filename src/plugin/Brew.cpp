@@ -1199,17 +1199,19 @@ namespace Brew
 					}
 					spdlog::info("Lab: the distiller is the game's {} (its parts {})", kApp, names);
 				}
-				P.plinth = Ours("Plinth");
-				Scene::Place(P.plinth, {}, {}, 1.0f);
+				P.plinth = -1;  // (no foot under it: the stone's own, down to the bench)
 				// the base's top: the game's alchemy table's own round top (its legs and the carving behind cut away)
 				P.baseTop = Scene::Add(kApp);
 				if (P.baseTop >= 0) {
 					Scene::KeepShapes(P.baseTop, { "table01:10", "table01:24" });
 					const double bs = L::kBaseScale;
-					Scene::Place(P.baseTop, { L::kBaseX, L::kBaseY - 70.8 * bs, L::kPlinthH - 66.0 * bs }, {}, static_cast<float>(bs));
+					// its slab (the mesh's z 54 to 66) stretched to stand on the bench, its top at kPlinthH
+					const double sz = L::kPlinthH / 12.0;
+					Scene::Place(P.baseTop, { L::kBaseX, L::kBaseY - 70.8 * bs, -54.0 * sz }, {}, static_cast<float>(bs));
+					Scene::Stretch(P.baseTop, 1.0f, 1.0f, static_cast<float>(sz / bs));
 					auto& bl = Scene::LookOf(P.baseTop);
 					bl.clips[0][2] = 1.0f, bl.clips[0][3] = static_cast<float>(L::kPlinthH + 0.03);
-					bl.clips[1][2] = -1.0f, bl.clips[1][3] = static_cast<float>(-(L::kBaseFoot - 0.03));
+					bl.clips[1][2] = -1.0f, bl.clips[1][3] = 0.03f;
 				}
 				// the bellows' stand: a wrought-iron cradle on splayed legs, on the base (their nozzle in the burner's grate)
 				P.crate = Ours("BellowsStand");
