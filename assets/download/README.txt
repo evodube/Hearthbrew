@@ -26,8 +26,13 @@ Ingredients from other mods
   salts into the flask too. When it can only guess, Hearthbrew.log says so and gives the line to set it by hand in
   Data\SKSE\Plugins\Hearthbrew\Ingredients\ (any .ini there; see Hearthbrew_Ingredients.ini for how).
 
-Sounds: the coals' fire, the simmer and the boil, the knife on the board, glass set down, the berries crushed and the
-lighter are recordings by Joseph Sardin, BigSoundBank.com (CC0); the pestle grinding is "chex - in mortar and pestle"
-by Anthousai, and the bellows "small bellows" by mrthomas2000, both on Freesound.org. The rest are made by Hearthbrew.
+Sounds
+  - The pestle grinding: "chex - in mortar and pestle" by Anthousai, https://freesound.org/s/398762/ ,
+    licensed under Creative Commons Attribution (CC BY). Cut into single crunches and levelled.
+  - The bellows: "small bellows" by mrthomas2000, https://freesound.org/s/542921/ ,
+    licensed under Creative Commons Attribution (CC BY). Cut into single pumps and levelled.
+  - The coals' fire, the simmer and the boil, the knife on the board, glass set down, the berries crushed and the
+    lighter: recordings by Joseph Sardin, BigSoundBank.com (CC0, public domain). Cut, looped and levelled.
+  - The rest are made by Hearthbrew.
 
 Source and licence: GPL-3.0 (LICENSE.txt in this folder).
