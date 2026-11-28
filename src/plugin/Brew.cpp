@@ -2236,9 +2236,9 @@ namespace Brew
 						}
 						if (static_cast<int>(in.cuts.size()) >= kMaxBits - 1) {
 							Toast("Chopped small enough: tip it into the stone mortar");
-							Audio::Take("clink_", 0.3f);
+							Audio::Take("chop_", 0.4f, 0.08f);
 						} else if (closeBy) {
-							Audio::Take("clink_", 0.3f);  // (the same cut again: the board)
+							Audio::Take("chop_", 0.4f, 0.08f);  // (the same cut again: the board)
 						} else {
 							in.cuts.push_back(rel);
 							g_flask->At(g_onBoard).Chop();
@@ -2248,7 +2248,7 @@ namespace Brew
 							Spray(Vec3{ g_knifeX, L::kBoardY, BoardTop() + 0.3 }, 3, col, 0.8, 1.2, 0.06f, BoardTop());
 						}
 					} else {
-						Audio::Take("clink_", 0.3f);
+						Audio::Take("chop_", 0.4f, 0.08f);
 					}
 				}
 				if (g_knifeAnim > 0.2) {
