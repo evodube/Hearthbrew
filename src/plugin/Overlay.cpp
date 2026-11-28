@@ -150,13 +150,9 @@ namespace Overlay
 						} else if (code == Pad::kBack) {
 							key = kPadSoundKey;
 						} else if (code == Pad::kLeftShoulder) {
-							key = 0x31;  // N: the next knife
+							key = kPadPumpKey;  // a pump of the bellows
 						} else if (code == Pad::kRightShoulder) {
-							key = 0x13;  // R: the knife turned to cut along, or back across
-						} else if (code == Pad::kUp) {
-							key = 0xC8;  // the recipe book's list
-						} else if (code == Pad::kDown) {
-							key = 0xD0;
+							key = 0x1C;  // Enter: Brew by Hand, Done, yes
 						}
 						if (key) {
 							std::lock_guard lk(g_inputMtx);

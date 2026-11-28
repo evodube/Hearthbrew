@@ -1594,6 +1594,18 @@ namespace Brew
 		}
 		bool OverMouth(float mx, float my) { return NearScreen(MouthAt() + Vec3{ 0, 0, 1.0 }, mx, my, 3.2, 44.0f); }
 
+		// A pump of the bellows: the coals flare (from a grab of their handle, or the controller's shoulder button)
+		void PumpBellows()
+		{
+			g_brazier.Pump();
+			g_pumpT = g_clock;
+			Audio::Take("bellows_", 0.6f);
+			if (g_brazier.Lit()) {
+				const float col[4] = { 1.0f, 0.6f, 0.2f, 1.0f };
+				Spray(CoalTopAt() + Vec3{ 0, 0, 0.3 }, 8, col, 0.6, 2.5, 0.05f, -5.0, false, Render3D::Sprite::Kind::Ember, 1.0);
+			}
+		}
+
 		void Grab(float mx, float my)
 		{
 			if (g_phase != Phase::Brewing || !g_flask) {
@@ -1608,13 +1620,7 @@ namespace Brew
 			}
 			if (NearScreen(BellowsBodyAt(), mx, my, 2.0, 30.0f)) {
 				g_hold = Hold::Bellows;
-				g_brazier.Pump();
-				g_pumpT = g_clock;
-				Audio::Take("bellows_", 0.6f);
-				if (g_brazier.Lit()) {
-					const float col[4] = { 1.0f, 0.6f, 0.2f, 1.0f };
-					Spray(CoalTopAt() + Vec3{ 0, 0, 0.3 }, 8, col, 0.6, 2.5, 0.05f, -5.0, false, Render3D::Sprite::Kind::Ember, 1.0);
-				}
+				PumpBellows();
 				return;
 			}
 			if (NearScreen(TaperRestTip() - Vec3{ 2.4, 0.7, 0 }, mx, my, 2.6, 22.0f)) {
@@ -3515,6 +3521,10 @@ namespace Brew
 					}
 				} else if (key == 0x23) {  // H
 					g_help = !g_help;
+				} else if (key == Overlay::kPadPumpKey) {  // the controller's left shoulder: a pump of the bellows
+					if (g_phase == Phase::Brewing && g_hold == Hold::None) {
+						PumpBellows();
+					}
 				} else if (key == 0x32 || key == Overlay::kPadSoundKey) {  // M
 					Post(Act::Mute);
 				}
@@ -3808,12 +3818,50 @@ namespace Brew
 			ImGui::End();
 		}
 
+		// With a controller in hand, the words the mouse wants turned into its buttons (Xbox's, or PlayStation's)
+		struct PadNames
+		{
+			const char *a, *b, *x, *y, *lb, *rb, *lt, *back;
+		};
+		const PadNames& Pad()
+		{
+			static const PadNames kXbox{ "A", "B", "X", "Y", "LB", "RB", "LT", "View" };
+			static const PadNames kPs{ "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "Share" };
+			return Config::Get().padStyle == 1 ? kPs : kXbox;
+		}
+
+		std::string PadWords(std::string a_s)
+		{
+			if (!Overlay::UsingPad()) {
+				return a_s;
+			}
+			const auto& p = Pad();
+			auto swap = [&](const std::string& from, const std::string& to) {
+				for (std::size_t at = a_s.find(from); at != std::string::npos; at = a_s.find(from, at + to.size())) {
+					a_s.replace(at, from.size(), to);
+				}
+			};
+			swap("Right-click", fmt::format("Press {}", p.lt));
+			swap("right-click", fmt::format("press {}", p.lt));
+			swap("Drag ", fmt::format("Hold {} and move ", p.a));
+			swap("drag ", fmt::format("hold {} and move ", p.a));
+			swap("Click ", fmt::format("Press {} on ", p.a));
+			swap("and click to", fmt::format("and press {} to", p.a));
+			swap("click over", fmt::format("press {} over", p.a));
+			swap("each click", fmt::format("each press of {}", p.a));
+			swap("let go", fmt::format("let go of {}", p.a));
+			swap("the mouse", "the pointer");
+			swap("pump the bellows", fmt::format("pump the bellows ({})", p.lb));
+			swap("the bellows hurry them", fmt::format("the bellows ({}) hurry them", p.lb));
+			return a_s;
+		}
+
 		void HintLine(float W, float H)
 		{
 			if (!Config::Get().hints) {
 				return;
 			}
-			const auto h = Hint();
+			const auto h = PadWords(Hint());
 			if (h.empty()) {
 				return;
 			}
@@ -3967,8 +4015,9 @@ namespace Brew
 				Act         act;
 			};
 			const bool brewing = g_phase == Phase::Brewing;
-			const Key  keys[3] = { { "H", "How to brew", Act::Help }, { "M", Audio::Muted() ? "Sound (muted)" : "Sound", Act::Mute },
-				 { "Tab", brewing ? "Stop brewing" : g_phase == Phase::Ask ? "Quick Brew" : "Done", brewing ? Act::Abandon : g_phase == Phase::Ask ? Act::Quick : Act::Done } };
+			const bool pad = Overlay::UsingPad();
+			const Key  keys[3] = { { pad ? Pad().x : "H", "How to brew", Act::Help }, { pad ? Pad().back : "M", Audio::Muted() ? "Sound (muted)" : "Sound", Act::Mute },
+				 { pad ? Pad().y : "Tab", brewing ? "Stop brewing" : g_phase == Phase::Ask ? "Quick Brew" : "Done", brewing ? Act::Abandon : g_phase == Phase::Ask ? Act::Quick : Act::Done } };
 			float widths[3]{}, total = 0;
 			for (int k = 0; k < 3; ++k) {
 				widths[k] = (std::max)(S(26), Measure(F.sansSemi, keys[k].key, 0.04f) + S(10)) + S(9) + Measure(F.sans, Upper(keys[k].label), 0.14f);
@@ -4009,7 +4058,7 @@ namespace Brew
 			}
 			const float a = static_cast<float>(Clamp((2.8 - age) / 0.5, 0.0, 1.0));
 			auto*       dl = ImGui::GetBackgroundDrawList();
-			TextC(dl, F.toast, W * 0.5f, H * 0.2f, Alpha(kWhite, a), g_toast, 0.04f, 0.9f * a);
+			TextC(dl, F.toast, W * 0.5f, H * 0.2f, Alpha(kWhite, a), PadWords(g_toast), 0.04f, 0.9f * a);
 		}
 
 		void ConfirmBox(float W, float H)
@@ -4047,10 +4096,18 @@ namespace Brew
 				"Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
 				"Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
 			};
-			const float  w = S(600);
-			float        h = S(70);
+			const float              w = S(600);
+			float                    h = S(70);
+			std::vector<std::string> text;
 			for (const char* p : kText) {
-				h += F.book->CalcTextSizeA(F.book->FontSize, FLT_MAX, w - S(70), p).y + S(10);
+				text.push_back(PadWords(p));  // (with a controller: its buttons named)
+			}
+			if (Overlay::UsingPad()) {
+				text.push_back(fmt::format("Controller: left stick moves the pointer (right stick finely); {} picks up and holds, {} puts back; {} pumps the bellows; {} is Brew by Hand and Done; {} stops brewing.",
+					Pad().a, Pad().lt, Pad().lb, Pad().rb, Pad().y));
+			}
+			for (const auto& p : text) {
+				h += F.book->CalcTextSizeA(F.book->FontSize, FLT_MAX, w - S(70), p.c_str()).y + S(10);
 			}
 			const ImVec2 pos(W - w - S(30), S(30));
 			BeginArea("##help", pos, ImVec2(w, h));
@@ -4059,8 +4116,8 @@ namespace Brew
 			float y = pos.y + S(22);
 			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, "How to brew");
 			y += S(44);
-			for (const char* p : kText) {
-				y += Para(dl, F.book, pos.x + S(35), y, w - S(70), kInk, p) + S(10);
+			for (const auto& p : text) {
+				y += Para(dl, F.book, pos.x + S(35), y, w - S(70), kInk, p.c_str()) + S(10);
 			}
 			ImGui::End();
 		}
@@ -4157,7 +4214,7 @@ namespace Brew
 				Text(dl, F.bookSCsm, ImVec2(pos.x + S(30), y + S(2)), kRubric, "Next time", 0.04f);
 				y += S(24);
 				for (const auto& tp : tips) {
-					y += Para(dl, F.hand, pos.x + S(30), y, w - S(60), kInkSoft, tp.second) + S(6);
+					y += Para(dl, F.hand, pos.x + S(30), y, w - S(60), kInkSoft, PadWords(tp.second)) + S(6);
 				}
 			}
 			ImGui::End();
