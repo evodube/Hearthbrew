@@ -2265,7 +2265,7 @@ namespace Brew
 					g_taperHeld += dt;
 					if (g_taperHeld > 0.5) {
 						g_taperLit = true;
-						Audio::Take("knob_", 0.2f, 0.3f);
+						Audio::Take("light_", 0.6f, 0.08f);  // (the taper catching at the candle)
 					}
 				}
 				if (g_taperLit && std::hypot(g_carry.x - L::kBurnerX, g_carry.y - L::kBurnerY) < L::kPanR + 0.8) {

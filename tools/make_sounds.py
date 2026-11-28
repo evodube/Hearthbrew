@@ -27,7 +27,7 @@ rng = np.random.default_rng(23)
 
 
 # recorded, not made here (BigSoundBank.com, CC0): left as they are
-RECORDED = ("loop_flame", "loop_simmer", "loop_boil", "chop_", "clink_")
+RECORDED = ("loop_flame", "loop_simmer", "loop_boil", "chop_", "clink_", "grind_", "bellows_", "squish_", "light_", "ignite")
 
 
 def write(name, x):
