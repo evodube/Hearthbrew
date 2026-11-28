@@ -221,6 +221,15 @@ namespace Kit
 
 	std::string Ours(Role a_role) { return std::string("Hearthbrew\\") + kOurs[static_cast<int>(a_role)] + ".nif"; }
 
+	bool OursMissing()
+	{
+		static const bool missing = [] {
+			RE::BSResourceNiBinaryStream stream("meshes\\Hearthbrew\\Mortar.nif");
+			return !stream.good();
+		}();
+		return missing;
+	}
+
 	const std::vector<std::string>& Decor() { return g_decor; }
 
 	namespace
@@ -290,6 +299,10 @@ namespace Kit
 			g_all.push_back({ f.shown, Squeeze(f.name), f.file, f.type });
 		}
 		spdlog::info("Lab: looking through {} meshes for the lab's things", forms.size());
+		if (OursMissing()) {
+			spdlog::error("Hearthbrew's meshes aren't installed: the game can't find meshes\\Hearthbrew\\Mortar.nif. "
+			              "Reinstall Hearthbrew with its whole Data folder (meshes, textures and SKSE); the lab's own things won't show without them");
+		}
 		for (int k = 0; k < static_cast<int>(Role::Count); ++k) {
 			const auto  role = static_cast<Role>(k);
 			auto&       m = g_mesh[k];

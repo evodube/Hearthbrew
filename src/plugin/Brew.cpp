@@ -1468,6 +1468,9 @@ namespace Brew
 				Audio::Play({ "ui_equip", 0.8f });
 			}
 			spdlog::info("At the lab: {} ({})", g_brew.name, g_phase == Phase::Ask ? "asking" : "by hand");
+			if (Kit::OursMissing()) {
+				Toast(Tr("Hearthbrew's meshes aren't installed: reinstall it with its whole Data folder (meshes, textures, SKSE)"));
+			}
 		}
 
 		// ---------------------------------------------------------------- particles

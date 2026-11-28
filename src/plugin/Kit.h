@@ -38,6 +38,7 @@ namespace Kit
 	const Mesh& Get(Role a_role);
 	const char* Name(Role a_role);
 	std::string Ours(Role a_role);  // Hearthbrew's own mesh for it
+	bool        OursMissing();      // Hearthbrew's meshes aren't installed (the game can't find them)
 
 	// The clutter set about the bench (only what the INI names)
 	const std::vector<std::string>& Decor();
