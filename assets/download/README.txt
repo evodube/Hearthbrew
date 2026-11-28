@@ -13,8 +13,16 @@ Controls in the lab
   Left button      hold to pick up or turn, let go to put down; drag the flask's stopper to its mouth to seal it
   Right button     put back what you're holding
   H                how to brew
-  M                sound on/off
+  M                the sound panel: a slider for every sound
   Tab / Esc        stop brewing (you keep the game's own potion)
+
+Controller
+  Left stick       the pointer (right stick: finely)
+  A / RT           pick up, hold, grind; let go to put down
+  LT               put back what you're holding
+  LB               pump the bellows
+  RB               Brew by Hand, Done
+  X                how to brew      View: the sound panel      Y / B: stop brewing
 
 Settings: Data\SKSE\Plugins\Hearthbrew.ini (or SKSE Menu Framework > Hearthbrew).
 Set Enabled = 0 to switch it off and get the game's own alchemy back.
