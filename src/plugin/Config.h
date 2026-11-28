@@ -43,6 +43,7 @@ namespace Config
 		std::map<std::string, float> soundLevels;
 		bool  hints = true;         // the line at the bottom saying what to do next
 		bool  tempMeter = true;     // the flask's temperature gauge beside it
+		bool  grindMeter = true;    // the meters over the mortars and the board: how fine it is
 		bool  vialFromPotion = true;  // the vial is the brewed potion's own bottle (its mesh, whatever replaced it), not ours
 		bool  tips = true;          // a short tip the first time each step comes up
 		int   padStyle = 0;         // the controller's button names: 0 Xbox, 1 PlayStation

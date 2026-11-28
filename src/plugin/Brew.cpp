@@ -3982,7 +3982,7 @@ namespace Brew
 
 		void FinenessMeters(float W, float H)
 		{
-			if (!Config::Get().tempMeter || !g_flask || g_phase != Phase::Brewing) {
+			if (!Config::Get().grindMeter || !g_flask || g_phase != Phase::Brewing) {
 				return;
 			}
 			if (g_inMortar >= 0 && g_inMortar < g_flask->Count()) {

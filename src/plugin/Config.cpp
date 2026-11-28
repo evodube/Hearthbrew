@@ -85,6 +85,7 @@ namespace Config
 		}
 		put("Play", "Hints", v.hints ? "1" : "0");
 		put("Play", "TempMeter", v.tempMeter ? "1" : "0");
+		put("Play", "GrindMeter", v.grindMeter ? "1" : "0");
 		put("Play", "PotionBottle", v.vialFromPotion ? "1" : "0");
 		put("Play", "Tips", v.tips ? "1" : "0");
 		put("Play", "ControllerButtons", v.padStyle == 1 ? "PlayStation" : "Xbox");
@@ -133,6 +134,7 @@ namespace Config
 		}
 		v.hints = Bool("Play", "Hints", v.hints);
 		v.tempMeter = Bool("Play", "TempMeter", v.tempMeter);
+		v.grindMeter = Bool("Play", "GrindMeter", v.grindMeter);
 		v.vialFromPotion = Bool("Play", "PotionBottle", v.vialFromPotion);
 		v.tips = Bool("Play", "Tips", v.tips);
 		{

@@ -59,7 +59,9 @@ namespace Menu
 				}
 			}
 			Changed(UI::Checkbox("Show what to do next", &v.hints));
-			Changed(UI::Checkbox("Temperature gauge by the flask", &v.tempMeter));
+			UI::SeparatorText("Meters (off: harder, judge it by eye)");
+			Changed(UI::Checkbox("Heat gauge by the flask", &v.tempMeter));
+			Changed(UI::Checkbox("Fineness meters over the mortars and the cutting board", &v.grindMeter));
 			Changed(UI::Checkbox("Fill the potion's own bottle (as your potion mods make it)", &v.vialFromPotion));
 			{
 				const char* styles[] = { "Xbox", "PlayStation" };
