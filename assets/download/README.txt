@@ -39,6 +39,8 @@ Sounds
     licensed under Creative Commons Attribution (CC BY). Cut into single crunches and levelled.
   - The bellows: "small bellows" by mrthomas2000, https://freesound.org/s/542921/ ,
     licensed under Creative Commons Attribution (CC BY). Cut into single pumps and levelled.
+  - The egg cracking: "Egg crack" by OpenWindow_2023_Group_14 (Liora Caplan), https://freesound.org/s/708312/ ,
+    licensed under Creative Commons Attribution 4.0 (CC BY 4.0). Trimmed and converted.
   - The coals' fire, the simmer and the boil, the knife on the board, glass set down, the berries crushed, the
     lighter, the drops, the charcoal, the cork, the flask's stopper, the liquid poured in and the mashing: recordings by
     Joseph Sardin, BigSoundBank.com (CC0, public domain). Cut, looped and levelled.

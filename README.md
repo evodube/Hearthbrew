@@ -94,9 +94,11 @@ Not for Skyrim VR.
 
 - Interface fonts: Barlow Condensed, IM Fell English, Fondamento (SIL Open Font License, see `assets/fonts`).
 - Settings page: SKSE Menu Framework header (MIT).
-- Sounds: "Egg crack" by OpenWindow_2023_Group_14 (Liora Caplan), freesound.org/s/708312, CC BY 4.0, trimmed and
-  converted (as in Hearthcooking); pot boiling by TinyWorlds (OpenGameArt, CC0); the rest synthesized by
-  `tools/make_sounds.py`.
+- Sounds: "chex - in mortar and pestle" by Anthousai (freesound.org/s/398762, CC BY) and "small bellows" by
+  mrthomas2000 (freesound.org/s/542921, CC BY), cut and levelled; "Egg crack" by OpenWindow_2023_Group_14
+  (Liora Caplan), freesound.org/s/708312, CC BY 4.0, trimmed and converted (as in Hearthcooking); fire, simmer, boil,
+  knife, glass, crushing, lighter, drops, charcoal, cork, stopper, pouring and mashing recorded by Joseph Sardin,
+  BigSoundBank.com (CC0); the rest synthesized by `tools/make_sounds.py`.
 - The renderer, overlay and input plumbing come from Hearthcooking and Skyrim Yacht.
 
 GPL-3.0 (LICENSE.txt).

@@ -3,8 +3,8 @@
 
     python3 tools/make_sounds.py
 
-All mono, 16-bit, 48 kHz, made here from noise and sine waves. loop_boil.wav (a pot boiling, by TinyWorlds,
-OpenGameArt, CC0), done.wav and the menu sounds (ui_*) come from Hearthcooking.
+All mono, 16-bit, 48 kHz, made here from noise and sine waves. done.wav and the menu sounds (ui_*) come from
+Hearthcooking; the RECORDED ones below are credited in assets/download/README.txt.
   grind_N     the pestle grinding in the stone mortar              pour_N    powder poured from a dish
   plop_N      powder landing in the water                          drip_N    a drop off the spout
   clink_N     glass or stone set down                              knob_N    the brazier's pawl clicking up its post
