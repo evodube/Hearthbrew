@@ -3473,10 +3473,6 @@ namespace Brew
 					}
 				}
 				Scene::Hide(P.knife, true);
-				if (P.result >= 0 && g_result.rank == hb::Rank::Master) {
-					const float c[4] = { 1.0f, 0.86f, 0.5f, static_cast<float>(0.25 + 0.1 * std::sin(t * 2.0)) };
-					sp.push_back(Sprite(ResultAt() + Vec3{ 0, 0, 3.5 }, 6.0f, c, Render3D::Sprite::Kind::Glow));
-				}
 			}
 			Scene::SetSprites(std::move(sp));
 		}
