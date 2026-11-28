@@ -31,8 +31,9 @@ Sounds
     licensed under Creative Commons Attribution (CC BY). Cut into single crunches and levelled.
   - The bellows: "small bellows" by mrthomas2000, https://freesound.org/s/542921/ ,
     licensed under Creative Commons Attribution (CC BY). Cut into single pumps and levelled.
-  - The coals' fire, the simmer and the boil, the knife on the board, glass set down, the berries crushed and the
-    lighter: recordings by Joseph Sardin, BigSoundBank.com (CC0, public domain). Cut, looped and levelled.
+  - The coals' fire, the simmer and the boil, the knife on the board, glass set down, the berries crushed, the
+    lighter, the drops, the charcoal, the cork, the flask's stopper, the liquid poured in and the mashing: recordings by
+    Joseph Sardin, BigSoundBank.com (CC0, public domain). Cut, looped and levelled.
   - The rest are made by Hearthbrew.
 
 Source and licence: GPL-3.0 (LICENSE.txt in this folder).

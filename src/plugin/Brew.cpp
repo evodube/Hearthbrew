@@ -1685,7 +1685,7 @@ namespace Brew
 			if (NearScreen(HeadAt(), mx, my, 1.4, 26.0f)) {
 				if (g_flask->HeadOn()) {
 					g_flask->SetHead(false);
-					Audio::Take("clink_", 0.5f);
+					Audio::Take("stopper_", 0.45f, 0.1f);
 				}
 				g_hold = Hold::Stopper;
 				g_carry = HeadAt() + Vec3{ 0, 0, 1.0 };
@@ -1957,7 +1957,7 @@ namespace Brew
 					} else {
 						g_flask->SetHead(true);
 						g_head = 1.0;
-						Audio::Take("clink_", 0.7f);
+						Audio::Take("stopper_", 0.7f);
 					}
 				} else {
 					g_head = 0.0;
@@ -2078,7 +2078,7 @@ namespace Brew
 						g_travel += moved;
 						if (g_travel > 2.6) {
 							g_travel = 0.0;
-							Audio::Take("squish_", 0.4f, 0.1f);
+							Audio::Take("mash_", 0.45f, 0.1f);
 							const auto& pw = g_ings[g_inPaster].dust;
 							const float col[4] = { pw[0], pw[1], pw[2], 1.0f };
 							Spray(g_mashTip + Vec3{ 0, 0, 0.3 }, 2, col, 0.5, 0.8, 0.06f, PasteFloor());
@@ -2307,7 +2307,7 @@ namespace Brew
 						if (g_clock > g_pourSound) {
 							g_pourSound = g_clock + 0.32;
 							if (in.Liquid()) {
-								Audio::Take("plop_", 0.5f);
+								Audio::Take("pourliq_", 0.6f, 0.06f);
 							} else {
 								Audio::Take("pour_", 0.55f);
 								Audio::Take("plop_", 0.25f);
