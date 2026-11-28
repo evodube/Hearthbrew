@@ -26,4 +26,7 @@ Ingredients from other mods
   salts into the flask too. When it can only guess, Hearthbrew.log says so and gives the line to set it by hand in
   Data\SKSE\Plugins\Hearthbrew\Ingredients\ (any .ini there; see Hearthbrew_Ingredients.ini for how).
 
+Sounds: the coals' fire, the knife on the board and glass set down are recordings by Joseph Sardin,
+BigSoundBank.com (CC0). The rest are made by Hearthbrew.
+
 Source and licence: GPL-3.0 (LICENSE.txt in this folder).
