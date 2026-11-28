@@ -612,7 +612,7 @@ namespace Potions
 	{
 		// crushed in the mortar to a paste, not a powder: the soft and the fibrous, the roots
 		static const char* const kPaste[] = { "garlic", "hanging moss", "honeycomb", "dragon's tongue", "elves ear", "beehive husk", "canis root",
-			"crimson nirnroot", "grass pod", "jarrin root", "nirnroot", "taproot", "trama root", "creep cluster" };
+			"crimson nirnroot", "grass pod", "ashen grass pod", "jarrin root", "nirnroot", "taproot", "trama root", "creep cluster", "ash creep cluster" };
 		const auto n = Lower(a_name);
 		for (const char* k : kPaste) {
 			if (n == k) {
