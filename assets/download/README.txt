@@ -34,6 +34,17 @@ Ingredients from other mods
   salts into the flask too. When it can only guess, Hearthbrew.log says so and gives the line to set it by hand in
   Data\SKSE\Plugins\Hearthbrew\Ingredients\ (any .ini there; see Hearthbrew_Ingredients.ini for how).
 
+Translations
+  Every word the lab shows can be translated. Hearthbrew reads Data\SKSE\Plugins\Hearthbrew\Translations\
+  Hearthbrew_<LANGUAGE>.txt for your game's language (KOREAN, FRENCH, GERMAN, RUSSIAN, CHINESE, JAPANESE, POLISH,
+  SPANISH, ITALIAN...), or the one set by Language in Hearthbrew.ini's [General]. Hearthbrew_ENGLISH.txt there is the
+  template: copy it, rename it, and write each line's translation after its TAB. Its first lines tell you how.
+  Ingredient and potion names are your game's own, so they're already in your language. Letters beyond Latin
+  (Korean, Chinese, Japanese, Cyrillic...) are drawn from a Windows font that has them.
+  In game, SKSE Menu Framework > Hearthbrew > Language > Reload the translation picks up changes without a restart,
+  and Hearthbrew.log lists every line the lab showed that isn't translated yet. Translators are welcome to share
+  their files as their own mods.
+
 Sounds
   - The pestle grinding: "chex - in mortar and pestle" by Anthousai, https://freesound.org/s/398762/ ,
     licensed under Creative Commons Attribution (CC BY). Cut into single crunches and levelled.

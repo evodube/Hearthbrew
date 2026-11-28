@@ -1,6 +1,7 @@
 // Hearthbrew - brew potions by hand in Skyrim Special Edition.
 // Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
 #include "Potions.h"
+#include "Lang.h"
 
 #include <filesystem>
 #include <fstream>
@@ -420,7 +421,16 @@ namespace Potions
 
 		std::string Named(int a_rank, const std::string& a_base)
 		{
-			std::string fmt = Config::Get().names[std::clamp(a_rank, 0, 4)];
+			// the ini's name, or (left as it comes) the English one in the player's language
+			static const char* kEnglish[5] = { N_("Failed {name}"), N_("Apprentice {name}"), N_("Adept {name}"), N_("Expert {name}"), N_("Master {name}") };
+			const int   k = std::clamp(a_rank, 0, 4);
+			std::string fmt = Config::Get().names[k];
+			if (fmt == kEnglish[k]) {
+				fmt = Tr(kEnglish[k]);
+				if (fmt.find("{name}") == std::string::npos) {
+					fmt = kEnglish[k];  // (a translation that lost the gap)
+				}
+			}
 			if (const auto at = fmt.find("{name}"); at != std::string::npos) {
 				fmt.replace(at, 6, a_base);
 			}

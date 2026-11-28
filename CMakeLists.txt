@@ -19,7 +19,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
     AUTHOR "evodube"
     USE_ADDRESS_LIBRARY
     SOURCES src/plugin/main.cpp src/plugin/Config.cpp src/plugin/Overlay.cpp src/plugin/Scene.cpp src/plugin/Brew.cpp src/plugin/Potions.cpp src/plugin/Kit.cpp
-            src/plugin/Audio.cpp src/plugin/Menu.cpp src/plugin/SteamOverlay.cpp src/plugin/Render3D.cpp src/plugin/Ui.cpp
+            src/plugin/Audio.cpp src/plugin/Menu.cpp src/plugin/SteamOverlay.cpp src/plugin/Render3D.cpp src/plugin/Ui.cpp src/plugin/Lang.cpp
             src/sim/Lab.cpp)
 
 target_include_directories(${PROJECT_NAME} PRIVATE src/plugin extern/SKSEMenuFramework)

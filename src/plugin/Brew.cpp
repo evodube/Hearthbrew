@@ -6,6 +6,7 @@
 #include "Audio.h"
 #include "Config.h"
 #include "Kit.h"
+#include "Lang.h"
 #include "Overlay.h"
 #include "Potions.h"
 #include "Scene.h"
@@ -1461,7 +1462,7 @@ namespace Brew
 			Audio::Ready();
 			g_phase = Config::Get().ask ? Phase::Ask : Phase::Brewing;
 			if (!Potions::EspLoaded()) {
-				Toast("Hearthbrew.esp isn't enabled: this potion can't be ranked");
+				Toast(Tr("Hearthbrew.esp isn't enabled: this potion can't be ranked"));
 			}
 			if (g_phase == Phase::Brewing) {
 				Audio::Play({ "ui_equip", 0.8f });
@@ -1497,7 +1498,7 @@ namespace Brew
 			}
 			auto* av = pc->AsActorValueOwner();
 			if (av->GetActorValue(RE::ActorValue::kMagicka) < g_fireCost) {
-				Toast("Not enough magicka: use the taper and the candle");
+				Toast(Tr("Not enough magicka: use the taper and the candle"));
 				Audio::Play({ "ui_deny", 0.6f });
 				return;
 			}
@@ -1651,7 +1652,7 @@ namespace Brew
 			// the board, by its handle (the end away from the knife), with what's chopped on it: to the paste mortar
 			if (P.board >= 0 && g_onBoard >= 0 && NearScreen(BoardHandleAt(), mx, my, 1.8, 30.0f)) {
 				if (g_ings[g_onBoard].chops == 0) {
-					Toast(fmt::format("Chop the {} first: click over it with the knife", g_ings[g_onBoard].name));
+					Toast(TrF("Chop the {} first: click over it with the knife", g_ings[g_onBoard].name));
 					return;
 				}
 				g_hold = Hold::Board;
@@ -1668,7 +1669,7 @@ namespace Brew
 				if (g_inPaster >= 0 && NearScreen(PasterAt() + Vec3{ 0, 0, 2.0 }, mx, my, L::kMortarR * L::kPasteK + 0.5, 36.0f)) {
 					const auto& r = g_flask->At(g_inPaster);
 					if (r.ground < r.ChopLimit() + 0.03) {
-						Toast("Mash it first: take the pestle and work it round the bowl");
+						Toast(Tr("Mash it first: take the pestle and work it round the bowl"));
 						return;
 					}
 					g_hold = Hold::Paster;
@@ -1679,7 +1680,7 @@ namespace Brew
 			// the cork: picked up, carried to the vial's mouth to stopper it
 			if (NearScreen(CorkAt(), mx, my, 1.0, 22.0f)) {
 				if (!CanStopperNow()) {
-					Toast("Nothing's been distilled into the vial yet");
+					Toast(Tr("Nothing's been distilled into the vial yet"));
 					return;
 				}
 				g_hold = Hold::Cork;
@@ -1718,7 +1719,7 @@ namespace Brew
 				}
 				if (g_inJuicer >= 0 && NearScreen(JuicerAt() + Vec3{ 0, 0, 0.8 }, mx, my, L::kJuicerR + 0.6, 34.0f)) {
 					if (g_ings[g_inJuicer].squeezed < 0.05) {
-						Toast("Crush them with the pestle first");
+						Toast(Tr("Crush them with the pestle first"));
 						return;
 					}
 					g_hold = Hold::Juicer;
@@ -1731,7 +1732,7 @@ namespace Brew
 				const int i = IngInDish(d);
 				if (i >= 0 && g_ings[i].left > 0.02) {
 					if (g_flask->HeadOn()) {
-						Toast("Take the stopper out of the flask to pour");
+						Toast(Tr("Take the stopper out of the flask to pour"));
 						return;
 					}
 					g_hold = Hold::Dish;
@@ -1745,11 +1746,11 @@ namespace Brew
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				if (g_ings[i].at == Ing::At::Rack && NearScreen(RackAt(i) + Vec3{ 0, 0, 1.0 }, mx, my, 2.6, 30.0f)) {
 					if (g_inMortar >= 0 && g_ings[i].Grinds()) {
-						Toast("Tip the mortar out into a dish first");
+						Toast(Tr("Tip the mortar out into a dish first"));
 						return;
 					}
 					if (g_onBoard >= 0 && g_ings[i].Chops()) {
-						Toast("Tip the board out into the stone mortar first");
+						Toast(Tr("Tip the board out into the stone mortar first"));
 						return;
 					}
 					g_hold = Hold::Ingredient;
@@ -1805,9 +1806,9 @@ namespace Brew
 						g_inJuicer = g_held;
 						Audio::Take("squish_", 0.35f);
 					} else if (g_inJuicer >= 0) {
-						Toast("Tip the green mortar out into a dish first");
+						Toast(Tr("Tip the green mortar out into a dish first"));
 					} else if (DishUnder(mx, my) >= 0 || OverMortar(mx, my)) {
-						Toast(fmt::format("Crush the {} in the green mortar, with its own pestle", in.name));
+						Toast(TrF("Crush the {} in the green mortar, with its own pestle", in.name));
 					}
 				} else if (g_held >= 0 && g_ings[g_held].Chops()) {
 					// onto the cutting board, to be chopped
@@ -1821,9 +1822,9 @@ namespace Brew
 						MakeBits(in);
 						Audio::Take("clink_", 0.4f);
 					} else if (g_onBoard >= 0) {
-						Toast("Tip the board out into the stone mortar first");
+						Toast(Tr("Tip the board out into the stone mortar first"));
 					} else if (DishUnder(mx, my) >= 0 || OverMortar(mx, my)) {
-						Toast(fmt::format("Chop the {} on the board, with the knife", in.name));
+						Toast(TrF("Chop the {} on the board, with the knife", in.name));
 					}
 				} else if (g_held >= 0 && !g_ings[g_held].Grinds()) {
 					// a liquid or a powder: straight into a dish
@@ -1871,14 +1872,14 @@ namespace Brew
 							}
 						}
 					} else if (d >= 0) {
-						Toast("That dish already has something in it");
+						Toast(Tr("That dish already has something in it"));
 					} else if (OverMortar(mx, my)) {
-						Toast(fmt::format("No need to grind the {}: put it straight in a dish", in.name));
+						Toast(TrF("No need to grind the {}: put it straight in a dish", in.name));
 					}
 				} else if (g_held >= 0) {
 					auto& in = g_ings[g_held];
 					if (DishUnder(mx, my) >= 0) {
-						Toast(fmt::format("Grind the {} in the mortar first", in.name));
+						Toast(TrF("Grind the {} in the mortar first", in.name));
 					}
 					if (OverMortar(mx, my) && g_inMortar < 0) {
 						in.at = Ing::At::Mortar;
@@ -1900,7 +1901,7 @@ namespace Brew
 					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 3.0 }, 24, col, 1.0, -1.0, 0.08f, 0.9);  // (tipped out in silence)
 					g_inMortar = -1;
 				} else if (g_overDish >= 0) {
-					Toast("That dish already has a powder in it");
+					Toast(Tr("That dish already has a powder in it"));
 				}
 				break;
 			case Hold::Coal:
@@ -1914,7 +1915,7 @@ namespace Brew
 							Spray(CoalTopAt() + Vec3{ 0, 0, 0.4 }, 10, col, 1.2, 2.0, 0.05f, -5.0, false, Render3D::Sprite::Kind::Ember, 0.9);
 						}
 					} else {
-						Toast("The pan's full");
+						Toast(Tr("The pan's full"));
 					}
 				}
 				break;
@@ -1926,9 +1927,9 @@ namespace Brew
 				if (g_overPaster && g_onBoard >= 0 && g_inPaster < 0) {
 					SpillBoard();
 				} else if (g_overPaster && g_onBoard >= 0) {
-					Toast("Scrape the mortar out into a dish first");
+					Toast(Tr("Scrape the mortar out into a dish first"));
 				} else if (g_overDish >= 0) {
-					Toast("Mash it to a paste in the stone mortar first");
+					Toast(Tr("Mash it to a paste in the stone mortar first"));
 				}
 				break;
 			case Hold::Paster:
@@ -1942,7 +1943,7 @@ namespace Brew
 					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 2.5 }, 8, col, 0.5, -1.0, 0.09f, 0.9);  // (scraped in, in silence)
 					g_inPaster = -1;
 				} else if (g_overDish >= 0) {
-					Toast("That dish already has something in it");
+					Toast(Tr("That dish already has something in it"));
 				}
 				break;
 			case Hold::Juicer:
@@ -1958,14 +1959,14 @@ namespace Brew
 					Audio::Take("plop_", 0.6f);
 					g_inJuicer = -1;
 				} else if (g_overDish >= 0) {
-					Toast("That dish already has something in it");
+					Toast(Tr("That dish already has something in it"));
 				}
 				break;
 			case Hold::Stopper:
 				// over the flask's mouth: pushed in, sealing it; anywhere else, laid back down on the base
 				if (NearScreen(MouthAt(), mx, my, 1.8, 40.0f) || std::hypot(g_carry.x - L::kFlaskX, g_carry.y - L::kFlaskY) < 2.0) {
 					if (!g_flask->AllIn()) {
-						Toast("Every powder goes in before the flask's stoppered");
+						Toast(Tr("Every powder goes in before the flask's stoppered"));
 						g_head = 0.0;
 					} else {
 						g_flask->SetHead(true);
@@ -2251,7 +2252,7 @@ namespace Brew
 							closeBy |= std::abs(c - rel) < 0.3;
 						}
 						if (static_cast<int>(in.cuts.size()) >= kMaxBits - 1) {
-							Toast("Chopped small enough: tip it into the stone mortar");
+							Toast(Tr("Chopped small enough: tip it into the stone mortar"));
 							Audio::Take("chop_", 0.4f, 0.08f);
 						} else if (closeBy) {
 							Audio::Take("chop_", 0.4f, 0.08f);  // (the same cut again: the board)
@@ -2291,7 +2292,7 @@ namespace Brew
 							const float col[4] = { 1.0f, 0.6f, 0.2f, 1.0f };
 							Spray(CoalTopAt() + Vec3{ 0, 0, 0.3 }, 14, col, 0.8, 2.5, 0.05f, -5.0, false, Render3D::Sprite::Kind::Ember, 1.0);
 						} else if (g_toast.empty() || g_clock - g_toastAt > 2.0) {
-							Toast("Put some charcoal in the pan first");
+							Toast(Tr("Put some charcoal in the pan first"));
 						}
 					}
 				}
@@ -2339,7 +2340,7 @@ namespace Brew
 					if (in.squeezed >= 1.0) {
 						g_hold = Hold::None;
 						g_held = -1;
-						Toast(fmt::format("The {} are squeezed dry", in.name));
+						Toast(TrF("The {} are squeezed dry", in.name));
 					}
 				}
 			}
@@ -3585,7 +3586,8 @@ namespace Brew
 		}
 
 		// ---------------------------------------------------------------- the interface
-		const char* GrindWord(double a_target) { return a_target < 0.45 ? "a coarse grind" : a_target < 0.7 ? "a medium grind" : "a fine grind"; }
+		std::string GrindWord(double a_target) { return a_target < 0.45 ? Tr("a coarse grind") : a_target < 0.7 ? Tr("a medium grind") : Tr("a fine grind"); }
+		std::string GrindShort(double a_target) { return a_target < 0.45 ? Tr("coarse grind") : a_target < 0.7 ? Tr("medium grind") : Tr("fine grind"); }
 
 		bool CanStopper() { return g_flask && (g_flask->Run() > 0.0 || g_flask->Done()); }
 
@@ -3603,22 +3605,22 @@ namespace Brew
 			}
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				const auto& in = g_ings[i];
-				const auto text = in.ready ? fmt::format("The {} (ready in its own bowl)", in.name) :
-				                  in.paste ? fmt::format("Crush the {} to a paste", in.name) :
-				                  in.Juice() ? fmt::format("Crush the {} in the green mortar, the juice into a dish", in.name) :
-				                  in.Chops() ? fmt::format("Chop the {}, then mash it", in.name) : in.Grinds() ? fmt::format("Grind the {} ({})", in.name, std::string(GrindWord(g_flask->At(i).Target())).substr(2)) :
-				                  in.Liquid() ? fmt::format("The {} into a dish (no grinding)", in.name) :
-				                                fmt::format("The {} into a dish (a powder already)", in.name);
+				const auto text = in.ready ? TrF("The {} (ready in its own bowl)", in.name) :
+				                  in.paste ? TrF("Crush the {} to a paste", in.name) :
+				                  in.Juice() ? TrF("Crush the {} in the green mortar, the juice into a dish", in.name) :
+				                  in.Chops() ? TrF("Chop the {}, then mash it", in.name) : in.Grinds() ? TrF("Grind the {} ({})", in.name, GrindShort(g_flask->At(i).Target())) :
+				                  in.Liquid() ? TrF("The {} into a dish (no grinding)", in.name) :
+				                                TrF("The {} into a dish (a powder already)", in.name);
 				out.push_back({ text, in.at == Ing::At::Dish });
 			}
-			out.push_back({ "Bring the water to a simmer", g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
+			out.push_back({ Tr("Bring the water to a simmer"), g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
-				out.push_back({ fmt::format("A dose of {} into the flask", g_ings[i].name), g_flask->At(i).dosed > 0.85 || (g_flask->HeadOn() && g_flask->At(i).order >= 0) });
+				out.push_back({ TrF("A dose of {} into the flask", g_ings[i].name), g_flask->At(i).dosed > 0.85 || (g_flask->HeadOn() && g_flask->At(i).order >= 0) });
 			}
-			out.push_back({ "Let it steep at a simmer", g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
-			out.push_back({ "Stopper the flask", g_flask->HeadOn() });
-			out.push_back({ "Distil the clear heart into the vial", g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
-			out.push_back({ "Stopper the vial (carry the cork to it)", false });
+			out.push_back({ Tr("Let it steep at a simmer"), g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
+			out.push_back({ Tr("Stopper the flask"), g_flask->HeadOn() });
+			out.push_back({ Tr("Distil the clear heart into the vial"), g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
+			out.push_back({ Tr("Stopper the vial (carry the cork to it)"), false });
 			return out;
 		}
 
@@ -3629,85 +3631,85 @@ namespace Brew
 			}
 			auto& f = *g_flask;
 			if (g_hold == Hold::Dish) {
-				return g_overFlask ? "Pouring... a level dose is about two thirds of the dish" : "Hold the dish over the flask's neck to pour";
+				return g_overFlask ? Tr("Pouring... a level dose is about two thirds of the dish") : Tr("Hold the dish over the flask's neck to pour");
 			}
 			if (g_hold == Hold::Mortar) {
-				return "Over an empty dish: let go to tip the powder in";
+				return Tr("Over an empty dish: let go to tip the powder in");
 			}
 			if (g_hold == Hold::Pan) {
-				return "Slide the burner's air vent open for more heat, shut for less";
+				return Tr("Slide the burner's air vent open for more heat, shut for less");
 			}
 			if (g_hold == Hold::Coal) {
-				return "Over the grate on top of the burner, under the flask: let go to drop it on";
+				return Tr("Over the grate on top of the burner, under the flask: let go to drop it on");
 			}
 			if (g_hold == Hold::Taper) {
-				return g_taperLit ? (g_brazier.Lit() ? "The coals are lit: let go to put the taper down" : "Hold the lit tip over the coals on the burner's grate") :
-				                    "You hold it by its end: put its tip (out ahead of your hand) in the candle's flame to light it";
+				return g_taperLit ? (g_brazier.Lit() ? Tr("The coals are lit: let go to put the taper down") : Tr("Hold the lit tip over the coals on the burner's grate")) :
+				                    Tr("You hold it by its end: put its tip (out ahead of your hand) in the candle's flame to light it");
 			}
 			if (g_hold == Hold::Bellows) {
-				return "A pump of the bellows: the coals flare, then settle";
+				return Tr("A pump of the bellows: the coals flare, then settle");
 			}
 			if (g_hold == Hold::Cork) {
-				return "Over the vial's mouth: let go to stopper it";
+				return Tr("Over the vial's mouth: let go to stopper it");
 			}
 			if (g_hold == Hold::Stopper) {
-				return "Carry it up over the flask's mouth and let go to seal it (anywhere else lays it back down)";
+				return Tr("Carry it up over the flask's mouth and let go to seal it (anywhere else lays it back down)");
 			}
 			if (g_hold == Hold::Board) {
-				return "Hold its right end over the stone mortar: it tips, and the pieces slide in";
+				return Tr("Hold its right end over the stone mortar: it tips, and the pieces slide in");
 			}
 			if (g_hold == Hold::Mash) {
-				return "Work the pestle round the bowl: the pieces mash down to a paste";
+				return Tr("Work the pestle round the bowl: the pieces mash down to a paste");
 			}
 			if (g_hold == Hold::Paster) {
-				return "Over an empty dish: let go to scrape the paste in";
+				return Tr("Over an empty dish: let go to scrape the paste in");
 			}
 			if (g_inPaster >= 0) {
 				const auto& in = g_ings[g_inPaster];
 				const auto& r = f.At(g_inPaster);
 				if (r.ground < r.Target() - 0.06) {
-					return fmt::format("Take the stone mortar's pestle and mash the {} to a smooth paste", in.name);
+					return TrF("Take the stone mortar's pestle and mash the {} to a smooth paste", in.name);
 				}
-				return r.Paste() ? "Mashed too long. Drag the mortar to a dish to scrape it in" : "A smooth paste. Drag the stone mortar by its rim to a dish to scrape it in";
+				return r.Paste() ? Tr("Mashed too long. Drag the mortar to a dish to scrape it in") : Tr("A smooth paste. Drag the stone mortar by its rim to a dish to scrape it in");
 			}
 			if (g_onBoard >= 0) {
 				const auto& in = g_ings[g_onBoard];
 				const auto& r = f.At(g_onBoard);
 				if (r.ground < r.ChopLimit() - 0.04) {
-					return fmt::format("Move the knife over the {} and click to chop it, piece by piece", in.name);
+					return TrF("Move the knife over the {} and click to chop it, piece by piece", in.name);
 				}
-				return "Chopped. Pick the board up by its left end and hold its right end over the stone mortar: the pieces slide in";
+				return Tr("Chopped. Pick the board up by its left end and hold its right end over the stone mortar: the pieces slide in");
 			}
 			if (g_hold == Hold::Muddle) {
-				return "Press round the bowl: the more you crush them, the more juice";
+				return Tr("Press round the bowl: the more you crush them, the more juice");
 			}
 			if (g_hold == Hold::Juicer) {
-				return "Over an empty dish: let go to tip the juice in";
+				return Tr("Over an empty dish: let go to tip the juice in");
 			}
 			if (g_inJuicer >= 0) {
 				const auto& in = g_ings[g_inJuicer];
-				return in.squeezed < 0.9 ? fmt::format("Hold the green mortar's pestle and crush the {} for their juice", in.name) :
-				                           "Crushed dry. Drag the green mortar by its rim to a dish to tip the juice in";
+				return in.squeezed < 0.9 ? TrF("Hold the green mortar's pestle and crush the {} for their juice", in.name) :
+				                           Tr("Crushed dry. Drag the green mortar by its rim to a dish to tip the juice in");
 			}
 			if (g_inMortar >= 0) {
 				const auto& r = f.At(g_inMortar);
 				const auto& in = g_ings[g_inMortar];
 				if (in.paste) {
 					if (r.ground < 0.03) {
-						return fmt::format("Hold the pestle and knock the {} apart into its cloves", in.name);
+						return TrF("Hold the pestle and knock the {} apart into its cloves", in.name);
 					}
 					if (r.ground < r.Target() - 0.06) {
-						return fmt::format("Keep crushing the {} cloves down to a smooth paste", in.name);
+						return TrF("Keep crushing the {} cloves down to a smooth paste", in.name);
 					}
-					return "A smooth paste. Drag the mortar by its rim to a dish to scrape it out";
+					return Tr("A smooth paste. Drag the mortar by its rim to a dish to scrape it out");
 				}
 				if (r.Paste()) {
-					return "Ground to paste. Drag the mortar by its rim to a dish to tip it out";
+					return Tr("Ground to paste. Drag the mortar by its rim to a dish to tip it out");
 				}
 				if (r.ground < r.Target() - 0.06) {
-					return fmt::format("Hold the pestle and grind in circles: the {} wants {}", in.name, GrindWord(r.Target()));
+					return TrF("Hold the pestle and grind in circles: the {} wants {}", in.name, GrindWord(r.Target()));
 				}
-				return "Ground. Drag the mortar by its rim to a dish to tip the powder out";
+				return Tr("Ground. Drag the mortar by its rim to a dish to tip the powder out");
 			}
 			bool anyRack = false, anyDish = false;
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
@@ -3716,74 +3718,74 @@ namespace Brew
 			}
 			if (!f.AllIn() && f.Temp() < hb::Flask::kSimmerLo - 0.05 && !anyRack) {
 				if (g_brazier.Coals() == 0) {
-					return "Drag a few lumps of charcoal from the dish onto the grate on top of the burner (under the flask)";
+					return Tr("Drag a few lumps of charcoal from the dish onto the grate on top of the burner (under the flask)");
 				}
 				if (!g_brazier.Lit()) {
-					return g_fireSpell ? fmt::format("Light the coals: cast {} at them, or light the taper at the candle", g_fireSpell->GetName()) :
-					                     std::string("Light the taper at the candle and hold it over the coals");
+					return g_fireSpell ? TrF("Light the coals: cast {} at them, or light the taper at the candle", g_fireSpell->GetName()) :
+					                     std::string(Tr("Light the taper at the candle and hold it over the coals"));
 				}
 				if (g_brazier.Glow() < 0.5) {
-					return "Let the coals catch (the bellows hurry them), and open the burner's air vent";
+					return Tr("Let the coals catch (the bellows hurry them), and open the burner's air vent");
 				}
 			}
 			if (anyRack && !anyDish) {
 				for (const auto& in : g_ings) {
 					if (in.at == Ing::At::Rack && in.Juice() && g_inJuicer < 0) {
-						return fmt::format("Drag the {} into the green mortar", in.name);
+						return TrF("Drag the {} into the green mortar", in.name);
 					}
 					if (in.at == Ing::At::Rack && in.Chops() && g_onBoard < 0) {
-						return fmt::format("Drag the {} onto the cutting board", in.name);
+						return TrF("Drag the {} onto the cutting board", in.name);
 					}
 					if (in.at == Ing::At::Rack && !in.Grinds() && !in.Juice() && !in.Chops()) {
-						return fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
+						return TrF("The {} needs no grinding: drag it straight onto a dish", in.name);
 					}
 				}
-				return "Drag an ingredient into the mortar";
+				return Tr("Drag an ingredient into the mortar");
 			}
 			if (anyDish && !f.AllIn()) {
 				if (f.Temp() < hb::Flask::kSimmerLo - 0.05) {
-					return "Wait for small bubbles: powders don't take in cold water";
+					return Tr("Wait for small bubbles: powders don't take in cold water");
 				}
-				return "Carry a dish over the flask to pour a dose: hardest first, each once the last has gone in";
+				return Tr("Carry a dish over the flask to pour a dose: hardest first, each once the last has gone in");
 			}
 			if (anyRack) {
 				for (const auto& in : g_ings) {
 					if (in.at == Ing::At::Rack) {
-						return in.Grinds() ? fmt::format("Drag the {} into the mortar", in.name) :
-						       in.Chops()  ? fmt::format("Drag the {} onto the cutting board", in.name) :
-						                     fmt::format("The {} needs no grinding: drag it straight onto a dish", in.name);
+						return in.Grinds() ? TrF("Drag the {} into the mortar", in.name) :
+						       in.Chops()  ? TrF("Drag the {} onto the cutting board", in.name) :
+						                     TrF("The {} needs no grinding: drag it straight onto a dish", in.name);
 					}
 				}
 			}
 			if (f.Temp() > hb::Flask::kSimmerHi + 0.03 && !f.HeadOn()) {
-				return "It's boiling: slide the burner's air vent shut a notch or two";
+				return Tr("It's boiling: slide the burner's air vent shut a notch or two");
 			}
 			if (f.Temp() < hb::Flask::kSimmerLo - 0.04 && !f.HeadOn()) {
-				return g_brazier.Coals() <= 1 ? "It's cooling: the coals are burning down, add more charcoal" : "It's cooling: slide the air vent open a notch";
+				return g_brazier.Coals() <= 1 ? Tr("It's cooling: the coals are burning down, add more charcoal") : Tr("It's cooling: slide the air vent open a notch");
 			}
 			if (f.Steeped() < 0.98 && !f.HeadOn()) {
-				return "Keep it at a gentle simmer while it steeps: small bubbles, no boil";
+				return Tr("Keep it at a gentle simmer while it steeps: small bubbles, no boil");
 			}
 			if (!f.HeadOn()) {
-				return "Steeped. Drag the stopper (on the base) up to the flask's mouth to seal it";
+				return Tr("Steeped. Drag the stopper (on the base) up to the flask's mouth to seal it");
 			}
 			if (!f.Distilling()) {
-				return "Open the air vent (or pump the bellows) to distil";
+				return Tr("Open the air vent (or pump the bellows) to distil");
 			}
 			if (f.Done()) {
-				return "The flask's run dry. Carry the cork to the vial to stopper it";
+				return Tr("The flask's run dry. Carry the cork to the vial to stopper it");
 			}
 			const double c = f.Cloudiness();
 			if (f.Run() < hb::Flask::kHeads) {
-				return g_vialUnder ? "Those first drops are cloudy: slide the vial away" : "The first drops are cloudy: let them fall in the slop dish";
+				return g_vialUnder ? Tr("Those first drops are cloudy: slide the vial away") : Tr("The first drops are cloudy: let them fall in the slop dish");
 			}
 			if (f.Run() < hb::Flask::kTails && c < 0.05) {
 				if (f.Temp() > hb::Flask::kScorch) {
-					return "Boiling too hard: the drops are muddied. Turn it down a little";
+					return Tr("Boiling too hard: the drops are muddied. Turn it down a little");
 				}
-				return g_vialUnder ? "Running clear into the vial" : "Running clear: slide the vial under the spout";
+				return g_vialUnder ? Tr("Running clear into the vial") : Tr("Running clear: slide the vial under the spout");
 			}
-			return g_vialUnder ? "Clouding again: pull the vial away, and carry the cork to it" : "The tails: carry the cork to the vial when you're ready";
+			return g_vialUnder ? Tr("Clouding again: pull the vial away, and carry the cork to it") : Tr("The tails: carry the cork to the vial when you're ready");
 		}
 
 		bool MenuBtnInk(const char* a_id, const std::string& a_label, float a_cx, float a_y, bool a_enabled)
@@ -3812,7 +3814,7 @@ namespace Brew
 			float y = pos.y + S(28);
 			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, g_brew.name);
 			y += S(42);
-			TextC(dl, F.bookIt, pos.x + w * 0.5f, y, kInkSoft, "Brewed at the alchemy lab, from");
+			TextC(dl, F.bookIt, pos.x + w * 0.5f, y, kInkSoft, Tr("Brewed at the alchemy lab, from"));
 			y += S(30);
 			for (const auto& in : g_brew.ings) {
 				TextC(dl, F.book, pos.x + w * 0.5f, y, kInk, in.name);
@@ -3821,15 +3823,15 @@ namespace Brew
 			y += S(10);
 			FadeRule(dl, pos.x + S(40), pos.x + w - S(40), y, 0.5f, kInkSoft);
 			y += S(22);
-			if (MenuBtnInk("hand", "Brew by Hand", pos.x + w * 0.5f, y, true)) {
+			if (MenuBtnInk("hand", Tr("Brew by Hand"), pos.x + w * 0.5f, y, true)) {
 				Post(Act::ByHand);
 			}
 			y += S(46);
-			if (MenuBtnInk("quick", "Quick Brew (the game's own)", pos.x + w * 0.5f, y, true)) {
+			if (MenuBtnInk("quick", Tr("Quick Brew (the game's own)"), pos.x + w * 0.5f, y, true)) {
 				Post(Act::Quick);
 			}
 			y += S(46);
-			TextC(dl, F.bookIt, pos.x + w * 0.5f, y, Alpha(kInkSoft, 0.8f), "Brewed by hand, it's named for how well it went: Failed to Master");
+			TextC(dl, F.bookIt, pos.x + w * 0.5f, y, Alpha(kInkSoft, 0.8f), Tr("Brewed by hand, it's named for how well it went: Failed to Master"));
 			ImGui::End();
 		}
 
@@ -3890,22 +3892,25 @@ namespace Brew
 			}
 			const auto& p = Pad();
 			auto swap = [&](const std::string& from, const std::string& to) {
+				if (from.empty() || from == to) {
+					return;
+				}
 				for (std::size_t at = a_s.find(from); at != std::string::npos; at = a_s.find(from, at + to.size())) {
 					a_s.replace(at, from.size(), to);
 				}
 			};
-			swap("Right-click", fmt::format("Press {}", p.lt));
-			swap("right-click", fmt::format("press {}", p.lt));
-			swap("Drag ", fmt::format("Hold {} and move ", p.a));
-			swap("drag ", fmt::format("hold {} and move ", p.a));
-			swap("Click ", fmt::format("Press {} on ", p.a));
-			swap("and click to", fmt::format("and press {} to", p.a));
-			swap("click over", fmt::format("press {} over", p.a));
-			swap("each click", fmt::format("each press of {}", p.a));
-			swap("let go", fmt::format("let go of {}", p.a));
-			swap("the mouse", "the pointer");
-			swap("pump the bellows", fmt::format("pump the bellows ({})", p.lb));
-			swap("the bellows hurry them", fmt::format("the bellows ({}) hurry them", p.lb));
+			swap(Tr("Right-click"), TrF("Press {}", p.lt));
+			swap(Tr("right-click"), TrF("press {}", p.lt));
+			swap(Tr("Drag "), TrF("Hold {} and move ", p.a));
+			swap(Tr("drag "), TrF("hold {} and move ", p.a));
+			swap(Tr("Click "), TrF("Press {} on ", p.a));
+			swap(Tr("and click to"), TrF("and press {} to", p.a));
+			swap(Tr("click over"), TrF("press {} over", p.a));
+			swap(Tr("each click"), TrF("each press of {}", p.a));
+			swap(Tr("let go"), TrF("let go of {}", p.a));
+			swap(Tr("the mouse"), Tr("the pointer"));
+			swap(Tr("pump the bellows"), TrF("pump the bellows ({})", p.lb));
+			swap(Tr("the bellows hurry them"), TrF("the bellows ({}) hurry them", p.lb));
 			return a_s;
 		}
 
@@ -3959,11 +3964,11 @@ namespace Brew
 			const double d = a_r.ground - tg;
 			std::string label;
 			if (a_board) {
-				label = a_r.ground >= a_r.ChopLimit() - 0.005 ? "CHOPPED: INTO THE PASTE MORTAR" : "CHOP";
+				label = a_r.ground >= a_r.ChopLimit() - 0.005 ? Tr("CHOPPED: INTO THE PASTE MORTAR") : Tr("CHOP");
 			} else {
 				const bool p = a_r.paste || a_r.chop;
-				label = d < -0.18 ? (p ? "LUMPY" : "COARSE") : d < -0.06 ? "NEARLY" : d <= 0.06 ? "JUST RIGHT" : d <= 0.12 ? (p ? "A LITTLE THIN" : "A LITTLE FINE") : (p ? "SLURRY" : "PASTE");
-				label = std::string(p ? "PASTE: " : "GRIND: ") + label;
+				label = d < -0.18 ? (p ? Tr("LUMPY") : Tr("COARSE")) : d < -0.06 ? Tr("NEARLY") : d <= 0.06 ? Tr("JUST RIGHT") : d <= 0.12 ? (p ? Tr("A LITTLE THIN") : Tr("A LITTLE FINE")) : (p ? Tr("SLURRY") : Tr("PASTE"));
+				label = std::string(p ? Tr("PASTE: ") : Tr("GRIND: ")) + label;
 			}
 			TextC(dl, F.tiny, sx, y0 - S(22), kWhite, label, 0.12f, 0.75f);
 		}
@@ -4006,16 +4011,16 @@ namespace Brew
 				const char* label;
 			};
 			const Band bands[] = {
-				{ 0.0, hb::Flask::kSimmerLo, IM_COL32(70, 110, 170, 200), "Cold" },
-				{ hb::Flask::kSimmerLo, hb::Flask::kSimmerHi, IM_COL32(80, 160, 90, 220), "Simmer" },
+				{ 0.0, hb::Flask::kSimmerLo, IM_COL32(70, 110, 170, 200), N_("Cold") },
+				{ hb::Flask::kSimmerLo, hb::Flask::kSimmerHi, IM_COL32(80, 160, 90, 220), N_("Simmer") },
 				{ hb::Flask::kSimmerHi, hb::Flask::kDistil, IM_COL32(150, 140, 90, 200), "" },
-				{ hb::Flask::kDistil, hb::Flask::kScorch, IM_COL32(210, 150, 60, 220), "Distil" },
-				{ hb::Flask::kScorch, kTop, IM_COL32(200, 60, 45, 220), "Too hot" },
+				{ hb::Flask::kDistil, hb::Flask::kScorch, IM_COL32(210, 150, 60, 220), N_("Distil") },
+				{ hb::Flask::kScorch, kTop, IM_COL32(200, 60, 45, 220), N_("Too hot") },
 			};
 			for (const auto& b : bands) {
 				dl->AddRectFilled(ImVec2(x0, Y(b.hi)), ImVec2(x0 + w, Y(b.lo)), b.col);
 				if (*b.label) {
-					Text(dl, F.tiny, ImVec2(x0 + w + S(8), (Y(b.hi) + Y(b.lo)) * 0.5f - F.tiny->FontSize * 0.5f), kGrey, Upper(b.label), 0.1f, 0.7f);
+					Text(dl, F.tiny, ImVec2(x0 + w + S(8), (Y(b.hi) + Y(b.lo)) * 0.5f - F.tiny->FontSize * 0.5f), kGrey, Upper(Tr(b.label)), 0.1f, 0.7f);
 				}
 			}
 			dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + w, y1), Alpha(kWhite, 0.7f), 0.0f, 0, 1.2f * g_ui);
@@ -4024,7 +4029,7 @@ namespace Brew
 			dl->AddTriangleFilled(ImVec2(x0 - S(2), ty), ImVec2(x0 - S(9), ty - S(5)), ImVec2(x0 - S(9), ty + S(5)), Alpha(kWhite, 0.45f));
 			const float cy = Y(g_flask->Temp());
 			dl->AddRectFilled(ImVec2(x0 - S(4), cy - S(1.5f)), ImVec2(x0 + w + S(4), cy + S(1.5f)), kWhite);
-			TextC(dl, F.tiny, x0 + w * 0.5f, y0 - S(22), kWhite, "HEAT", 0.12f, 0.7f);
+			TextC(dl, F.tiny, x0 + w * 0.5f, y0 - S(22), kWhite, Tr("HEAT"), 0.12f, 0.7f);
 		}
 
 		// Light the coals with a fire spell, when you know one: under the flask's gauge
@@ -4041,7 +4046,7 @@ namespace Brew
 			}
 			sy = (std::min)(sy, H - S(140));
 			BeginArea("##fire", ImVec2(sx - S(150), sy - S(27)), ImVec2(S(300), S(54)));
-			if (MenuButton("fire", fmt::format("Cast {} ({:.0f})", g_fireSpell->GetName(), g_fireCost).c_str(), sx, sy - S(19))) {
+			if (MenuButton("fire", TrF("Cast {} ({:.0f})", g_fireSpell->GetName(), g_fireCost).c_str(), sx, sy - S(19))) {
 				Post(Act::CastFire);
 			}
 			ImGui::End();
@@ -4053,7 +4058,7 @@ namespace Brew
 				return;
 			}
 			BeginArea("##stopper", ImVec2(W * 0.5f - S(180), H - S(84)), ImVec2(S(360), S(54)));
-			if (MenuButton("stopper", "Stopper the vial", W * 0.5f, H - S(76))) {
+			if (MenuButton("stopper", Tr("Stopper the vial"), W * 0.5f, H - S(76))) {
 				Post(Act::Stopper);
 			}
 			ImGui::End();
@@ -4069,11 +4074,11 @@ namespace Brew
 			};
 			const bool brewing = g_phase == Phase::Brewing;
 			const bool pad = Overlay::UsingPad();
-			const Key  keys[3] = { { pad ? Pad().x : "H", "How to brew", Act::Help }, { pad ? Pad().back : "M", g_soundBox ? "Close sound" : Audio::Muted() ? "Sound (muted)" : "Sound", Act::Mute },
-				 { pad ? Pad().y : "Tab", brewing ? "Stop brewing" : g_phase == Phase::Ask ? "Quick Brew" : "Done", brewing ? Act::Abandon : g_phase == Phase::Ask ? Act::Quick : Act::Done } };
+			const Key  keys[3] = { { pad ? Pad().x : "H", N_("How to brew"), Act::Help }, { pad ? Pad().back : "M", g_soundBox ? N_("Close sound") : Audio::Muted() ? N_("Sound (muted)") : N_("Sound"), Act::Mute },
+				 { pad ? Pad().y : "Tab", brewing ? N_("Stop brewing") : g_phase == Phase::Ask ? N_("Quick Brew") : N_("Done"), brewing ? Act::Abandon : g_phase == Phase::Ask ? Act::Quick : Act::Done } };
 			float widths[3]{}, total = 0;
 			for (int k = 0; k < 3; ++k) {
-				widths[k] = (std::max)(S(26), Measure(F.sansSemi, keys[k].key, 0.04f) + S(10)) + S(9) + Measure(F.sans, Upper(keys[k].label), 0.14f);
+				widths[k] = (std::max)(S(26), Measure(F.sansSemi, keys[k].key, 0.04f) + S(10)) + S(9) + Measure(F.sans, Upper(Tr(keys[k].label)), 0.14f);
 				total += widths[k];
 			}
 			total += S(26) * 2;
@@ -4097,7 +4102,7 @@ namespace Brew
 				dl->AddRectFilled(ka, kb, IM_COL32(0, 0, 0, 90), S(4));
 				dl->AddRect(ka, kb, col, S(4), 0, 1.5f * g_ui);
 				TextC(dl, F.sansSemi, x + kw * 0.5f + S(0.5f), ka.y + (h - F.sansSemi->FontSize) * 0.5f, col, keys[k].key, 0.04f);
-				Text(dl, F.sans, ImVec2(kb.x + S(9), ka.y + (h - F.sans->FontSize) * 0.5f), col, Upper(keys[k].label), 0.14f, 0.7f);
+				Text(dl, F.sans, ImVec2(kb.x + S(9), ka.y + (h - F.sans->FontSize) * 0.5f), col, Upper(Tr(keys[k].label)), 0.14f, 0.7f);
 				x += widths[k] + S(26);
 			}
 			ImGui::End();
@@ -4121,8 +4126,8 @@ namespace Brew
 			BeginArea("##confirm", a, ImVec2(w, h));
 			auto* dl = ImGui::GetWindowDrawList();
 			MsgBox(dl, a, b);
-			TextC(dl, F.sans, W * 0.5f, a.y + S(34), kWhite, fmt::format("Stop brewing? You keep the game's own {}.", g_brew.name), 0.02f);
-			switch (MenuButtons("confirm", { { "Stop", false }, { "Keep brewing", false } }, W * 0.5f, a.y + S(100))) {
+			TextC(dl, F.sans, W * 0.5f, a.y + S(34), kWhite, TrF("Stop brewing? You keep the game's own {}.", g_brew.name), 0.02f);
+			switch (MenuButtons("confirm", { { Tr("Stop"), false }, { Tr("Keep brewing"), false } }, W * 0.5f, a.y + S(100))) {
 			case 0:
 				Post(Act::AbandonYes);
 				break;
@@ -4146,21 +4151,21 @@ namespace Brew
 				float*      value;
 			};
 			std::vector<Row> rows;
-			rows.push_back({ "All the lab's sounds", &v.volume });
-			rows.push_back({ "Fire, simmer and boil", &v.ambience });
-			rows.push_back({ "Menu clicks", &v.effectsVolume });
+			rows.push_back({ Tr("All the lab's sounds"), &v.volume });
+			rows.push_back({ Tr("Fire, simmer and boil"), &v.ambience });
+			rows.push_back({ Tr("Menu clicks"), &v.effectsVolume });
 			for (std::size_t k = 0; k < std::size(Config::kSoundNames); ++k) {
 				if (!v.soundLevels.count(Config::kSoundNames[k])) {
 					v.soundLevels[Config::kSoundNames[k]] = Config::Values::kSoundDefault;
 				}
-				rows.push_back({ Config::kSoundLabels[k], &v.soundLevels[Config::kSoundNames[k]] });
+				rows.push_back({ Tr(Config::kSoundLabels[k]), &v.soundLevels[Config::kSoundNames[k]] });
 			}
 			const float rowH = (std::min)(S(28), (H - S(220)) / static_cast<float>(rows.size() + 1));
 			const float w = S(600), h = S(130) + rowH * (rows.size() + 1), x = W * 0.5f - w * 0.5f, y = (std::max)(S(30), H * 0.5f - h * 0.5f);
 			BeginArea("##sound", ImVec2(x, y), ImVec2(w, h));
 			auto* dl = ImGui::GetWindowDrawList();
 			MsgBox(dl, ImVec2(x, y), ImVec2(x + w, y + h));
-			TextC(dl, F.menu, W * 0.5f, y + S(22), kWhite, "SOUND", 0.26f);
+			TextC(dl, F.menu, W * 0.5f, y + S(22), kWhite, Tr("SOUND"), 0.26f);
 			float yy = y + S(66);
 			{
 				bool       hov = false;
@@ -4169,7 +4174,7 @@ namespace Brew
 					Audio::SetMuted(!muted);
 				}
 				Text(dl, F.sans, ImVec2(x + S(32), yy + (rowH - F.sans->FontSize) * 0.5f), hov ? kWhite : kGrey,
-					muted ? (Overlay::UsingPad() ? fmt::format("Muted: press {} here to hear it again", Pad().a) : std::string("Muted: click to hear it again")) : std::string("Mute everything"), 0.0f, 0.7f);
+					muted ? (Overlay::UsingPad() ? TrF("Muted: press {} here to hear it again", Pad().a) : std::string(Tr("Muted: click to hear it again"))) : std::string(Tr("Mute everything")), 0.0f, 0.7f);
 				yy += rowH + S(6);
 			}
 			const float bx0 = x + S(320), bx1 = x + w - S(84);
@@ -4197,32 +4202,32 @@ namespace Brew
 				ImGui::PopID();
 				yy += rowH;
 			}
-			TextC(dl, F.sans, W * 0.5f, y + h - S(34), kDim, Overlay::UsingPad() ? fmt::format("{} or {} to close", Pad().back, Pad().b) : std::string("M or Esc to close"), 0.1f);
+			TextC(dl, F.sans, W * 0.5f, y + h - S(34), kDim, Overlay::UsingPad() ? TrF("{} or {} to close", Pad().back, Pad().b) : std::string(Tr("M or Esc to close")), 0.1f);
 			ImGui::End();
 		}
 
 		void HelpBox(float W)
 		{
 			static const char* kText[] = {
-				"Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste.",
-				"Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Pick the board up by its left end and hold its right end over the stone mortar to slide the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish.",
-				"Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish.",
-				"Berries and grapes are juiced: drag them into the green mortar, crush them with its own pestle, and tip the juice into a dish.",
-				"Tip it out: drag the mortar by its rim over an empty dish and let go.",
-				"Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil.",
-				"Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water.",
-				"Steep: keep it at a simmer while its colour deepens.",
-				"Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it.",
-				"Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master.",
+				N_("Grind: drag an ingredient into the mortar, hold the pestle and grind in circles. Petals and leaves want a coarse grind, caps and flesh medium, roots, bone, scales and crystals fine. Past it the powder turns to paste."),
+				N_("Chop: mushrooms, hearts, flesh, ears and tails are chopped, not ground: drag one onto the cutting board; the knife follows the mouse over it, and each click brings it down for a cut. Pick the board up by its left end and hold its right end over the stone mortar to slide the pieces in, mash the pieces to a smooth paste with its pestle, and scrape the paste into a dish."),
+				N_("Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish."),
+				N_("Berries and grapes are juiced: drag them into the green mortar, crush them with its own pestle, and tip the juice into a dish."),
+				N_("Tip it out: drag the mortar by its rim over an empty dish and let go."),
+				N_("Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil."),
+				N_("Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water."),
+				N_("Steep: keep it at a simmer while its colour deepens."),
+				N_("Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it."),
+				N_("Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master."),
 			};
 			const float              w = S(600);
 			float                    h = S(70);
 			std::vector<std::string> text;
 			for (const char* p : kText) {
-				text.push_back(PadWords(p));  // (with a controller: its buttons named)
+				text.push_back(PadWords(Tr(p)));  // (with a controller: its buttons named)
 			}
 			if (Overlay::UsingPad()) {
-				text.push_back(fmt::format("Controller: left stick moves the pointer (right stick finely); {} picks up and holds, {} puts back; {} pumps the bellows; {} is Brew by Hand and Done; {} stops brewing.",
+				text.push_back(TrF("Controller: left stick moves the pointer (right stick finely); {} picks up and holds, {} puts back; {} pumps the bellows; {} is Brew by Hand and Done; {} stops brewing.",
 					Pad().a, Pad().lt, Pad().lb, Pad().rb, Pad().y));
 			}
 			for (const auto& p : text) {
@@ -4233,7 +4238,7 @@ namespace Brew
 			auto* dl = ImGui::GetWindowDrawList();
 			Sheet(dl, pos, ImVec2(w, h), 1);
 			float y = pos.y + S(22);
-			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, "How to brew");
+			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, Tr("How to brew"));
 			y += S(44);
 			for (const auto& p : text) {
 				y += Para(dl, F.book, pos.x + S(35), y, w - S(70), kInk, p.c_str()) + S(10);
@@ -4245,22 +4250,22 @@ namespace Brew
 		{
 			const std::string l = a_l.label;
 			if (l == "The grind") {
-				return "Each ingredient wants its own grind (the meter by the mortar shows it): petals coarse, roots and bone fine. Stop in the green.";
+				return Tr("Each ingredient wants its own grind (the meter by the mortar shows it): petals coarse, roots and bone fine. Stop in the green.");
 			}
 			if (l == "The measure (unused)") {
-				return "About two thirds of a dish is one dose: not a pinch, not the lot.";
+				return Tr("About two thirds of a dish is one dose: not a pinch, not the lot.");
 			}
 			if (l == "The paste") {
-				return "Chop it small, then mash it in the paste mortar till the meter's in the green: smooth, but not worked to slurry.";
+				return Tr("Chop it small, then mash it in the paste mortar till the meter's in the green: smooth, but not worked to slurry.");
 			}
 			if (l == "The heat") {
-				return "Keep it at a simmer while it steeps: small bubbles, never a rolling boil.";
+				return Tr("Keep it at a simmer while it steeps: small bubbles, never a rolling boil.");
 			}
 			if (l == "The steep") {
-				return "Give it time at a simmer before you seat the head and distil.";
+				return Tr("Give it time at a simmer before you seat the head and distil.");
 			}
 			if (l == "The distillate") {
-				return "Only the clear drops: let the cloudy first ones fall in the slop dish, and pull the vial away when it clouds again. Not too much heat.";
+				return Tr("Only the clear drops: let the cloudy first ones fall in the slop dish, and pull the vial away when it clouds again. Not too much heat.");
 			}
 			return {};
 		}
@@ -4273,7 +4278,7 @@ namespace Brew
 			const float  a = static_cast<float>(Clamp(t / 0.6, 0.0, 1.0));
 			const auto   rank = g_result.rank;
 			const ImU32  col = rank == hb::Rank::Master ? kGold : rank == hb::Rank::Failed ? IM_COL32(190, 150, 140, 255) : kWhite;
-			const auto   title = Upper(hb::RankName(rank));
+			const auto   title = Upper(Tr(hb::RankName(rank)));
 			const float  ty = S(70);
 			if (rank == hb::Rank::Master) {
 				Glow(bg, F.title, ImVec2(W * 0.5f - Measure(F.title, title, 0.12f) * 0.5f, ty), Alpha(kGold, 0.08f * a), title, 0.12f, S(8));
@@ -4283,12 +4288,12 @@ namespace Brew
 			TextC(bg, F.menu, W * 0.5f, ty + F.title->FontSize + S(26), Alpha(kGrey, a), Upper(g_givenName), 0.2f, 0.8f);
 			{
 				const double b = g_result.bonus;
-				const auto   s = std::abs(b) < 0.0005 ? std::string("As strong as the game's own") : fmt::format("{}{:.0f}% strength, duration and worth", b > 0 ? "+" : "-", std::abs(b) * 100.0);
+				const auto   s = std::abs(b) < 0.0005 ? std::string(Tr("As strong as the game's own")) : TrF("{}{:.0f}% strength, duration and worth", b > 0 ? "+" : "-", std::abs(b) * 100.0);
 				TextC(bg, F.sans, W * 0.5f, ty + F.title->FontSize + S(64), Alpha(b < 0 ? IM_COL32(230, 170, 150, 255) : kWhite, a), s, 0.05f, 0.8f);
 				if (g_unranked) {
 					TextC(bg, F.sans, W * 0.5f, ty + F.title->FontSize + S(94), Alpha(IM_COL32(230, 170, 150, 255), a),
-						Potions::EspLoaded() ? "It couldn't be made: you keep the game's own potion (see Hearthbrew.log)" :
-						                       "Hearthbrew.esp isn't enabled: you keep the game's own potion. Enable it in your load order.",
+						Potions::EspLoaded() ? Tr("It couldn't be made: you keep the game's own potion (see Hearthbrew.log)") :
+						                       Tr("Hearthbrew.esp isn't enabled: you keep the game's own potion. Enable it in your load order."),
 						0.03f, 0.8f);
 				}
 			}
@@ -4315,22 +4320,22 @@ namespace Brew
 			auto* dl = ImGui::GetWindowDrawList();
 			Sheet(dl, pos, ImVec2(w, h), 1);
 			float y = pos.y + S(24);
-			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, "How it went");
+			TextC(dl, F.bookSC, pos.x + w * 0.5f, y, kInk, Tr("How it went"));
 			y += S(42);
 			for (int i = 0; i < g_result.count; ++i) {
 				const auto& l = g_result.lines[i];
 				const ImU32 c = l.score >= 0.8 ? kGreenInk : l.score >= 0.5 ? kInk : kRubric;
 				const char* mark = l.score >= 0.8 ? "+" : l.score >= 0.5 ? "~" : "-";
 				TextC(dl, F.bookSC, pos.x + S(26), y - S(1), c, mark);
-				Text(dl, F.bookSCsm, ImVec2(pos.x + S(44), y + S(4)), kRubric, l.label, 0.04f);
-				Text(dl, F.hand, ImVec2(pos.x + w - S(30) - Measure(F.hand, l.verdict, 0), y), c, l.verdict);
+				Text(dl, F.bookSCsm, ImVec2(pos.x + S(44), y + S(4)), kRubric, Tr(l.label), 0.04f);
+				Text(dl, F.hand, ImVec2(pos.x + w - S(30) - Measure(F.hand, Tr(l.verdict), 0), y), c, Tr(l.verdict));
 				y += rowH;
 			}
 			if (!tips.empty()) {
 				y += S(10);
 				dl->AddLine(ImVec2(pos.x + S(30), y), ImVec2(pos.x + w - S(30), y), Alpha(kInkSoft, 0.35f), 1.0f * g_ui);
 				y += S(10);
-				Text(dl, F.bookSCsm, ImVec2(pos.x + S(30), y + S(2)), kRubric, "Next time", 0.04f);
+				Text(dl, F.bookSCsm, ImVec2(pos.x + S(30), y + S(2)), kRubric, Tr("Next time"), 0.04f);
 				y += S(24);
 				for (const auto& tp : tips) {
 					y += Para(dl, F.hand, pos.x + S(30), y, w - S(60), kInkSoft, PadWords(tp.second)) + S(6);
@@ -4338,7 +4343,7 @@ namespace Brew
 			}
 			ImGui::End();
 			BeginArea("##done", ImVec2(W * 0.5f - S(160), H - S(90)), ImVec2(S(320), S(60)));
-			if (MenuButton("done", "Done", W * 0.5f, H - S(80))) {
+			if (MenuButton("done", Tr("Done"), W * 0.5f, H - S(80))) {
 				Post(Act::Done);
 			}
 			ImGui::End();

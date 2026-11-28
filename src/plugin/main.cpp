@@ -15,6 +15,7 @@
 #include "SteamOverlay.h"
 #include "Menu.h"
 #include "Config.h"
+#include "Lang.h"
 #include "Brew.h"
 #include "Render3D.h"
 #include "Overlay.h"
@@ -110,6 +111,7 @@ namespace
 			Menu::Register();
 			break;
 		case SKSE::MessagingInterface::kDataLoaded:
+			Lang::Load();  // (before the potions are named)
 			Render3D::Prewarm();  // (the lab's shaders, compiled in the background)
 			SteamOverlay::Init();
 			Brew::OnDataLoaded();

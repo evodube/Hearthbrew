@@ -68,6 +68,15 @@ and mesh file name, and fitted into the space the lab gives each one. Anything n
 (the brazier, its post and the bellows, the taper, the stand, the round glass flask and the alembic). `Hearthbrew.log` lists what was
 picked and what else could have been; `[Meshes]` in the INI sets any of them by hand.
 
+## Translations
+
+Every line the lab shows is written in English in the code (`Tr("...")`, `TrF("... {} ...", x)`, `N_("...")`) and
+looked up in `Data\SKSE\Plugins\Hearthbrew\Translations\Hearthbrew_<LANGUAGE>.txt` (the game's `sLanguage`, or
+`[General] Language` in Hearthbrew.ini), one `English<TAB>translation` per line, UTF-16 LE or UTF-8. `{}` gaps can be
+numbered (`{0}`, `{1}`) to change their order. The template, `assets/translations/Hearthbrew_ENGLISH.txt`, is made from
+the code by `python3 tools/translations.py`; CI fails if it's out of date. Letters beyond Latin-1 (in the translation or
+in the game's own ingredient and potion names) are merged into the fonts from a Windows font that has them.
+
 ## How it's built
 
 - `src/sim/Lab` - the rules, plain C++ with no game code: the grind, the brazier and the flask's heat, the powders going
