@@ -125,6 +125,8 @@ namespace Brew
 			Scene::Id           whole = -1;   // its own mesh
 			Scene::Id           powder = -1;  // its powder (in the mortar, then in its dish)
 			Scene::Id           pool = -1;    // a liquid's pool, in its dish
+			double              hardness = 0.5;  // 0 a petal .. 1 a gem
+			Scene::Id           chunks[6]{ -1, -1, -1, -1, -1, -1 };  // a hard one's small chunks, not yet ground, in its powder
 			Scene::Id           standIn = -1;  // shown in place of its own mesh, if none ever shows
 			double              waited = 0.0;  // how long the mesh being tried has taken to show
 			std::vector<std::string> meshes;   // the meshes to try, best first (Kit::IngredientMeshes)
@@ -1416,6 +1418,7 @@ namespace Brew
 				std::memcpy(i.colour, in.colour, sizeof(i.colour));
 				i.powderKnown = in.powderKnown;
 				std::memcpy(i.dust, in.powder, sizeof(i.dust));
+				i.hardness = in.hardness;
 				g_ings.push_back(std::move(i));
 				hard.push_back(in.hardness);
 			}
@@ -2624,7 +2627,7 @@ namespace Brew
 				if (g_inMortar >= 0) {
 					auto&        in = g_ings[g_inMortar];
 					const auto&  rg = g_flask->At(g_inMortar);
-					const double whole = Clamp(1.0 - rg.ground * 1.25, 0.0, 1.0);
+					const double whole = Clamp(1.0 - rg.ground / (std::max)(0.12, rg.Target() * 0.6), 0.0, 1.0);  // (broken up as fast as the powder heaps)
 					const Vec3   c = base + T.Rotate(Vec3{ 0, 0, FloorZ() - 0.2 });
 					if (in.standIn >= 0) {
 						Scene::Hide(in.standIn, true);  // (straight to its powder)
@@ -2647,7 +2650,51 @@ namespace Brew
 							Scene::Hide(in.whole, true);
 						}
 					}
-					Heap(in, c, L::kMortarIn * 0.75 * std::sqrt(Clamp(rg.ground, 0.0, 1.0)) * (in.paste ? 0.8 : 1.0), rg.Paste() || in.paste, T);
+					// the powder (or paste) heaps up early and plenty: most of it there by half way to its grind
+					const double amount = Clamp(rg.ground / (std::max)(0.12, rg.Target() * 0.5), 0.0, 1.0);
+					const double heapR = L::kMortarIn * 0.92 * std::sqrt(amount) * (in.paste ? 0.85 : 1.0);
+					Heap(in, c, heapR, rg.Paste() || in.paste, T);
+					// a hard one (bone, shell, stone) leaves small chunks in its powder, fewer and smaller as it's ground fine
+					const bool   chunky = in.hardness >= 0.55 && !in.paste && !rg.Paste() && !in.Chops();
+					const double left = Clamp(1.0 - rg.ground / (std::max)(0.1, rg.Target()), 0.0, 1.0);
+					const int    show = chunky && amount > 0.12 ? static_cast<int>(std::ceil(6.0 * std::pow(left, 0.6) - 0.15)) : 0;
+					for (int j = 0; j < 6; ++j) {
+						if (j >= show) {
+							if (in.chunks[j] >= 0) {
+								Scene::Hide(in.chunks[j], true);
+							}
+							continue;
+						}
+						if (in.chunks[j] < 0) {
+							in.chunks[j] = Ours("Coal");
+							if (in.chunks[j] < 0) {
+								continue;
+							}
+						}
+						const int    seed = g_inMortar * 17 + j;
+						const double a = Hash(seed, 41) * 6.283, rr = heapR * 0.62 * std::sqrt(0.15 + 0.85 * Hash(seed, 42));
+						const double rise = heapR * 0.5 * (1.0 - (rr / (std::max)(heapR, 0.01)) * (rr / (std::max)(heapR, 0.01)));
+						const double sc = (0.22 + 0.3 * left * in.hardness) * (0.75 + 0.5 * Hash(seed, 43));
+						Scene::Place(in.chunks[j], c + T.Rotate(Vec3{ std::cos(a) * rr, std::sin(a) * rr, rise - 0.05 }),
+							T * RotZ(Hash(seed, 44) * 6.283) * RotY((Hash(seed, 45) - 0.5) * 1.2), static_cast<float>(sc));
+						Scene::Hide(in.chunks[j], false);
+						auto& ck = Scene::LookOf(in.chunks[j]);
+						if (auto* sk = in.whole >= 0 ? Scene::Skin(in.whole) : nullptr) {
+							ck.skin = sk;  // (bits of the thing itself)
+							ck.uv[0] = ck.uv[1] = 0.15f;
+						}
+						ck.lift[0] = in.dust[0], ck.lift[1] = in.dust[1], ck.lift[2] = in.dust[2], ck.lift[3] = 0.35f;
+					}
+				}
+				// (nothing in it: no chunks left lying about)
+				for (auto& ing : g_ings) {
+					if (&ing - g_ings.data() != g_inMortar) {
+						for (auto id : ing.chunks) {
+							if (id >= 0) {
+								Scene::Hide(id, true);
+							}
+						}
+					}
 				}
 			}
 			// ---- the cutting board: at home, or carried and tipping what's chopped into a dish; the knife; the pieces
@@ -2770,7 +2817,7 @@ namespace Brew
 							[&](int j) { return T * RotZ(Hash(j + g_inPaster * 13, 33) * 6.283); }, 1.0 - 0.6 * Clamp(k, 0.0, 1.0));
 					}
 					// the paste, growing as it's mashed
-					Heap(in, floor, L::kMortarIn * L::kPasteK * 0.7 * std::sqrt(Clamp(k, 0.0, 1.0)), true, T);
+					Heap(in, floor, L::kMortarIn * L::kPasteK * 0.9 * std::sqrt(Clamp(k * 1.8, 0.0, 1.0)), true, T);  // (plenty, early)
 					if (g_hold == Hold::Paster && g_tipT > 0.6) {
 						Scene::Hide(in.powder, true);
 					}
@@ -4188,7 +4235,7 @@ namespace Brew
 			const float w = S(470), rowH = S(30);
 			float       tipsH = 0.0f;
 			for (const auto& tp : tips) {
-				tipsH += F.hand->CalcTextSizeA(F.hand->FontSize, FLT_MAX, w - S(60), tp.second.c_str()).y + S(6);
+				tipsH += F.hand->CalcTextSizeA(F.hand->FontSize, FLT_MAX, w - S(60), PadWords(tp.second).c_str()).y + S(6);
 			}
 			const float  h = S(30) + S(40) + rowH * static_cast<float>(g_result.count) + (tips.empty() ? 0.0f : S(44) + tipsH) + S(28);
 			const ImVec2 pos(W - w - S(40), H * 0.5f - h * 0.5f);
