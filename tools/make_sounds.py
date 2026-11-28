@@ -27,11 +27,11 @@ rng = np.random.default_rng(23)
 
 
 # recorded, not made here (BigSoundBank.com, CC0): left as they are
-RECORDED = ("loop_flame", "chop_", "clink_")
+RECORDED = ("loop_flame", "loop_simmer", "loop_boil", "chop_", "clink_")
 
 
 def write(name, x):
-    if name == "loop_flame" or name.startswith(RECORDED[1:]):
+    if name.startswith(RECORDED):
         return
     x = np.clip(np.asarray(x, dtype=np.float64), -1.0, 1.0)
     with wave.open(os.path.join(OUT, name + ".wav"), "wb") as w:
