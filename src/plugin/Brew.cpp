@@ -1939,8 +1939,7 @@ namespace Brew
 					in.dish = g_overDish;
 					in.left = kDishFull;
 					const float col[4] = { in.dust[0], in.dust[1], in.dust[2], 1.0f };
-					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 2.5 }, 8, col, 0.5, -1.0, 0.09f, 0.9);
-					Audio::Take("plop_", 0.6f);
+					Spray(DishAt(g_overDish) + Vec3{ 0, 0, 2.5 }, 8, col, 0.5, -1.0, 0.09f, 0.9);  // (scraped in, in silence)
 					g_inPaster = -1;
 				} else if (g_overDish >= 0) {
 					Toast("That dish already has something in it");
