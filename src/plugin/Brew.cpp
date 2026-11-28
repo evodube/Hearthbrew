@@ -4152,7 +4152,7 @@ namespace Brew
 			rows.push_back({ "Menu clicks", &v.effectsVolume });
 			for (std::size_t k = 0; k < std::size(Config::kSoundNames); ++k) {
 				if (!v.soundLevels.count(Config::kSoundNames[k])) {
-					v.soundLevels[Config::kSoundNames[k]] = 1.0f;
+					v.soundLevels[Config::kSoundNames[k]] = Config::Values::kSoundDefault;
 				}
 				rows.push_back({ Config::kSoundLabels[k], &v.soundLevels[Config::kSoundNames[k]] });
 			}

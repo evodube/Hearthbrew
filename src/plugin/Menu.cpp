@@ -51,7 +51,7 @@ namespace Menu
 				Hint("1 is as it comes, 0 is off. On top of the sliders above.");
 				for (std::size_t k = 0; k < std::size(Config::kSoundNames); ++k) {
 					const std::string name = Config::kSoundNames[k];
-					float lv = v.soundLevels.count(name) ? v.soundLevels[name] : 1.0f;
+					float lv = v.soundLevels.count(name) ? v.soundLevels[name] : Config::Values::kSoundDefault;
 					if (UI::SliderFloat(Config::kSoundLabels[k], &lv, 0.0f, 2.0f, "%.2f")) {
 						v.soundLevels[name] = lv;
 						g_dirty = true;

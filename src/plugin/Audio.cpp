@@ -143,7 +143,7 @@ namespace Audio
 		{
 			const auto& cfg = Config::Get();
 			// its own level, if it's been set: by its name without the take number (chop_3 -> chop, loop_fire2 -> loop_fire)
-			float own = 1.0f;
+			float own = a_name.rfind("ui_", 0) == 0 ? 1.0f : Config::Values::kSoundDefault;  // (the menu clicks: their own slider)
 			if (!cfg.soundLevels.empty()) {
 				std::string key = a_name;
 				while (!key.empty() && (std::isdigit(static_cast<unsigned char>(key.back())) || key.back() == '_')) {
