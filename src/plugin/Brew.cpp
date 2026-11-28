@@ -121,7 +121,7 @@ namespace Brew
 		struct Ing
 		{
 			std::string         name, model;
-			RE::IngredientItem* form = nullptr;
+			RE::TESBoundObject* form = nullptr;
 			Scene::Id           whole = -1;   // its own mesh
 			Scene::Id           powder = -1;  // its powder (in the mortar, then in its dish)
 			Scene::Id           pool = -1;    // a liquid's pool, in its dish

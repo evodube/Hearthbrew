@@ -10,7 +10,7 @@ Brew a potion at an alchemy lab as always. Then:
     "Master Potion of Restore Health".
 
 Controls in the lab
-  Left button      hold to pick up or turn, let go to put down; click the alembic's head to seat or lift it
+  Left button      hold to pick up or turn, let go to put down; drag the flask's stopper to its mouth to seal it
   Right button     put back what you're holding
   H                how to brew
   M                sound on/off
@@ -19,5 +19,11 @@ Controls in the lab
 Settings: Data\SKSE\Plugins\Hearthbrew.ini (or SKSE Menu Framework > Hearthbrew).
 Set Enabled = 0 to switch it off and get the game's own alchemy back.
 The lab uses your game's own meshes wherever it finds them; Hearthbrew.log lists what it picked.
+
+Ingredients from other mods
+  Every ingredient works. Hearthbrew works out how to prepare each one (grind, chop, crush to a paste, pour, squeeze)
+  from its name, then from its mesh's file name. Recipes a mod adds at the alchemy lab bring their water, oils and
+  salts into the flask too. When it can only guess, Hearthbrew.log says so and gives the line to set it by hand in
+  Data\SKSE\Plugins\Hearthbrew\Ingredients\ (any .ini there; see Hearthbrew_Ingredients.ini for how).
 
 Source and licence: GPL-3.0 (LICENSE.txt in this folder).

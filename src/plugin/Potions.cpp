@@ -2,6 +2,10 @@
 // Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
 #include "Potions.h"
 
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
 #include "Config.h"
 #include "EspIds.h"
 
@@ -14,7 +18,7 @@ namespace Potions
 		// the potion the game just brewed, and the ingredients that left the player's pack for it
 		RE::AlchemyItem*                 g_waiting = nullptr;
 		bool                             g_fromPack = false;  // (the potion that reached the pack: the crafting event's can be the menu's "Unknown Potion")
-		std::vector<RE::IngredientItem*> g_used;
+		std::vector<RE::TESBoundObject*> g_used;  // (ingredients, and whatever else a mod's recipe takes: water, oil, salt ...)
 
 		// the hand-brewed potions: our empty potions (Hearthbrew.esp), each made into one, and what it is (kept in the
 		// co-save whole: the game's brewed potion it was made from comes and goes)
@@ -76,6 +80,158 @@ namespace Potions
 
 		std::function<void()> g_onBrewed;
 
+		// What a brew can be made of: an ingredient; or, for a mod's recipe at the lab, a drink (water, wine, oil) or a
+		// misc item (salt, a dust) - but not the bottle or jar it all goes into
+		RE::TESBoundObject* Usable(RE::TESForm* a_form)
+		{
+			if (auto* ing = a_form->As<RE::IngredientItem>()) {
+				return ing;
+			}
+			auto* bound = a_form->As<RE::TESBoundObject>();
+			if (!bound || !(a_form->Is(RE::FormType::AlchemyItem) || a_form->Is(RE::FormType::Misc))) {
+				return nullptr;
+			}
+			if (auto* potion = a_form->As<RE::AlchemyItem>(); potion && potion->IsDynamicForm()) {
+				return nullptr;  // (a brewed potion isn't a part)
+			}
+			const char* nm = a_form->GetName();
+			if (!nm || !*nm) {
+				return nullptr;
+			}
+			const auto n = Lower(nm);
+			if (n == "gold" || Has(n, { "empty", "bottle", "vial", "flask", " jar", "jug", "kettle", "cauldron", "mortar", "pestle", "septim", "lockpick" }) ||
+				n.rfind("jar", 0) == 0) {
+				return nullptr;
+			}
+			return bound;
+		}
+
+		// Ingredients set by hand (Data\SKSE\Plugins\Hearthbrew\Ingredients\*.ini): by form or by name
+		struct Override
+		{
+			int   prep = -1;  // a Prep, or -1 (left as guessed)
+			bool  paste = false;
+			float hard = -1.0f;
+			float colour[3]{ -1, 0, 0 };
+			float powder[3]{ -1, 0, 0 };
+		};
+		std::unordered_map<RE::FormID, Override>  g_byForm;
+		std::unordered_map<std::string, Override> g_byName;
+
+		std::string Trim(std::string a_s)
+		{
+			const auto b = a_s.find_first_not_of(" \t\r\n");
+			const auto e = a_s.find_last_not_of(" \t\r\n");
+			return b == std::string::npos ? std::string() : a_s.substr(b, e - b + 1);
+		}
+
+		bool ParseOverride(const std::string& a_value, Override& a_out)
+		{
+			std::stringstream ss(a_value);
+			std::string       part;
+			bool              any = false;
+			while (std::getline(ss, part, ',')) {
+				std::stringstream ps(Lower(Trim(part)));
+				std::string       w;
+				ps >> w;
+				if (w.empty()) {
+					continue;
+				}
+				if (w == "grind") {
+					a_out.prep = static_cast<int>(Prep::Grind);
+				} else if (w == "paste") {
+					a_out.prep = static_cast<int>(Prep::Grind);
+					a_out.paste = true;
+				} else if (w == "powder") {
+					float r = -1, g = 0, b = 0;
+					if (ps >> r >> g >> b) {
+						a_out.powder[0] = r, a_out.powder[1] = g, a_out.powder[2] = b;  // (the colour it grinds to)
+					} else {
+						a_out.prep = static_cast<int>(Prep::Powder);
+					}
+				} else if (w == "chop") {
+					a_out.prep = static_cast<int>(Prep::Chop);
+				} else if (w == "liquid" || w == "pour") {
+					a_out.prep = static_cast<int>(Prep::Liquid);
+				} else if (w == "juice" || w == "squeeze") {
+					a_out.prep = static_cast<int>(Prep::Juice);
+				} else if (w == "hard" || w == "hardness") {
+					ps >> a_out.hard;
+				} else if (w == "colour" || w == "color") {
+					ps >> a_out.colour[0] >> a_out.colour[1] >> a_out.colour[2];
+				} else {
+					spdlog::warn("Ingredients: '{}' isn't something I know (grind, powder, chop, paste, liquid, juice, hard N, colour R G B, powder R G B)", w);
+					continue;
+				}
+				any = true;
+			}
+			return any;
+		}
+
+		void LoadOverrides()
+		{
+			namespace fs = std::filesystem;
+			const fs::path dir = "Data/SKSE/Plugins/Hearthbrew/Ingredients";
+			std::error_code ec;
+			if (!fs::is_directory(dir, ec)) {
+				return;
+			}
+			auto* dh = RE::TESDataHandler::GetSingleton();
+			int   forms = 0, names = 0, missing = 0;
+			for (const auto& e : fs::directory_iterator(dir, ec)) {
+				if (!e.is_regular_file() || Lower(e.path().extension().string()) != ".ini") {
+					continue;
+				}
+				std::ifstream f(e.path());
+				std::string   line;
+				int           no = 0;
+				while (std::getline(f, line)) {
+					++no;
+					line = Trim(line);
+					if (line.empty() || line[0] == ';' || line[0] == '#' || line[0] == '[') {
+						continue;
+					}
+					const auto eq = line.find('=');
+					if (eq == std::string::npos) {
+						continue;
+					}
+					const std::string key = Trim(line.substr(0, eq));
+					Override          o;
+					if (!ParseOverride(line.substr(eq + 1), o)) {
+						continue;
+					}
+					if (Lower(key).rfind("name:", 0) == 0) {
+						g_byName[Lower(Trim(key.substr(5)))] = o;
+						++names;
+						continue;
+					}
+					const auto bar = key.find('|');
+					if (bar == std::string::npos || !dh) {
+						spdlog::warn("Ingredients: {} line {}: '{}' wants Plugin.esp|0xID or name: Its Name", e.path().filename().string(), no, key);
+						continue;
+					}
+					const std::string plugin = Trim(key.substr(0, bar));
+					RE::FormID        id = 0;
+					try {
+						id = static_cast<RE::FormID>(std::stoul(Trim(key.substr(bar + 1)), nullptr, 16));
+					} catch (...) {
+						continue;
+					}
+					if (!dh->LookupModByName(plugin)) {
+						++missing;  // (a mod not in this load order: its lines just wait)
+						continue;
+					}
+					if (auto* form = dh->LookupForm(id & 0x00FFFFFF, plugin)) {
+						g_byForm[form->GetFormID()] = o;
+						++forms;
+					} else {
+						spdlog::warn("Ingredients: {} line {}: nothing at {:X} in {}", e.path().filename().string(), no, id, plugin);
+					}
+				}
+			}
+			spdlog::info("Ingredients set by hand: {} by form, {} by name ({} for mods not loaded)", forms, names, missing);
+		}
+
 		void Brewed(RE::AlchemyItem* a_potion, bool a_inPack)
 		{
 			{
@@ -126,10 +282,10 @@ namespace Potions
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				if (a_e->oldContainer == kPlayer && a_e->newContainer == 0) {
-					if (auto* ing = form->As<RE::IngredientItem>()) {
+					if (auto* used = Usable(form)) {
 						std::lock_guard lk(g_mtx);
-						if (std::find(g_used.begin(), g_used.end(), ing) == g_used.end()) {
-							g_used.push_back(ing);
+						if (std::find(g_used.begin(), g_used.end(), used) == g_used.end()) {
+							g_used.push_back(used);
 						}
 					}
 				} else if (a_e->newContainer == kPlayer && a_e->oldContainer == 0) {
@@ -274,6 +430,13 @@ namespace Potions
 
 	Prep PrepOf(const std::string& a_name, float (&a_colour)[3])
 	{
+		bool known = false;
+		return PrepOf(a_name, a_colour, known);
+	}
+
+	Prep PrepOf(const std::string& a_name, float (&a_colour)[3], bool& a_known)
+	{
+		a_known = true;
 		// by whole words ("oil", not the "oil" in "boil"; "ash" is left alone: Ash Creep Cluster is no powder)
 		std::vector<std::string> words;
 		{
@@ -358,7 +521,87 @@ namespace Potions
 		if (word({ "ear" }) && !word({ "elves", "elf" })) {
 			return Prep::Chop;
 		}
+		// plainly ground, by its name: the hard, the dry, the leafy
+		a_known = word({ "root", "roots", "bark", "seed", "seeds", "husk", "pod", "nut", "petal", "petals", "flower", "flowers", "leaf", "leaves",
+					  "blossom", "wing", "wings", "feather", "feathers", "scale", "scales", "shell", "claw", "claws", "tooth", "teeth", "horn",
+					  "tusk", "fang", "bone", "pearl", "gem", "crystal", "stone", "thistle", "lavender", "moss", "grass", "cotton", "beak" }) ||
+		          n.find("wort") != std::string::npos || n.find("nirnroot") != std::string::npos;
 		return Prep::Grind;
+	}
+
+	Prep PrepOfModel(const std::string& a_model, float (&a_colour)[3], bool& a_known)
+	{
+		// its mesh's file name, letters only ("Clutter\Ingredients\SpiderEggSack01.nif": "spidereggsack"): the same
+		// in every language. Only the plain cases (a word inside a run of letters can mislead)
+		std::string stem = Lower(a_model);
+		if (const auto sl = stem.find_last_of("\\/"); sl != std::string::npos) {
+			stem = stem.substr(sl + 1);
+		}
+		std::string letters;
+		for (char c : stem) {
+			if (c == '.') {
+				break;
+			}
+			if (std::isalpha(static_cast<unsigned char>(c))) {
+				letters += c;
+			}
+		}
+		a_known = true;
+		if (Has(letters, { "berr", "grape" })) {
+			a_colour[0] = 0.66f, a_colour[1] = 0.1f, a_colour[2] = 0.18f;
+			return Prep::Juice;
+		}
+		if (Has(letters, { "blood" })) {
+			a_colour[0] = 0.45f, a_colour[1] = 0.04f, a_colour[2] = 0.05f;
+			return Prep::Liquid;
+		}
+		if (Has(letters, { "venom", "ichor", "slime" })) {
+			a_colour[0] = 0.42f, a_colour[1] = 0.62f, a_colour[2] = 0.16f;
+			return Prep::Liquid;
+		}
+		if (Has(letters, { "dust", "salts", "powder" })) {
+			return Prep::Powder;
+		}
+		if (Has(letters, { "mushroom", "fung", "shroom", "amanita", "puffball", "toadstool" }) ||
+			(Has(letters, { "heart", "flesh", "liver", "tongue" }) && !Has(letters, { "dragon" }))) {
+			return Prep::Chop;
+		}
+		a_known = Has(letters, { "root", "bark", "seed", "husk", "petal", "flower", "leaf", "leaves", "blossom", "wing", "feather", "scale",
+			"shell", "claw", "tooth", "teeth", "horn", "tusk", "fang", "bone", "pearl", "crystal", "thistle", "lavender", "moss", "wort" });
+		return Prep::Grind;
+	}
+
+	double HardnessOfModel(const std::string& a_model)
+	{
+		std::string letters;
+		for (char c : Lower(a_model.substr(a_model.find_last_of("\\/") == std::string::npos ? 0 : a_model.find_last_of("\\/") + 1))) {
+			if (c == '.') {
+				break;
+			}
+			if (std::isalpha(static_cast<unsigned char>(c))) {
+				letters += c;
+			}
+		}
+		if (Has(letters, { "pearl", "crystal", "diamond", "stone" })) {
+			return 1.0;
+		}
+		if (Has(letters, { "tooth", "teeth", "claw", "talon", "tusk", "horn", "fang", "bone" })) {
+			return 0.9;
+		}
+		if (Has(letters, { "scale", "shell", "carapace", "chitin" })) {
+			return 0.8;
+		}
+		if (Has(letters, { "root", "bark", "husk", "seed", "beak" })) {
+			return 0.7;
+		}
+		if (Has(letters, { "mushroom", "fung", "spore", "shroom", "moss", "lichen", "jelly" })) {
+			return 0.35;
+		}
+		if (Has(letters, { "petal", "flower", "blossom", "leaf", "leaves", "thistle", "wort", "bloom", "berr", "grape", "wing", "feather", "rose",
+				"lily", "orchid" })) {
+			return 0.15;
+		}
+		return -1.0;  // (nothing to go by)
 	}
 
 	bool PowderColour(const std::string& a_name, float (&a_out)[3])
@@ -449,6 +692,13 @@ namespace Potions
 
 	double Hardness(const std::string& a_name)
 	{
+		bool known = false;
+		return Hardness(a_name, known);
+	}
+
+	double Hardness(const std::string& a_name, bool& a_known)
+	{
+		a_known = true;
 		const auto n = Lower(a_name);
 		// already a powder, or near enough
 		if (Has(n, { "dust", "bone meal", "ash", "salt", "powder", "sand", "pollen", "ectoplasm", "oil" })) {
@@ -480,6 +730,7 @@ namespace Potions
 				"rose", "lily", "nightshade", "nirnroot", "spiddal", "stick", "wisp", "thorn", "orchid", "violet" })) {
 			return 0.15;
 		}
+		a_known = false;
 		return 0.5;
 	}
 
@@ -503,6 +754,7 @@ namespace Potions
 			holder->AddEventSink<RE::TESContainerChangedEvent>(&s_pack);
 		}
 		spdlog::info("Watching the alchemy lab");
+		LoadOverrides();
 	}
 
 	void SetOnBrewed(std::function<void()> a_fn) { g_onBrewed = std::move(a_fn); }
@@ -519,27 +771,80 @@ namespace Potions
 		a_out.name = g_waiting->GetName() ? g_waiting->GetName() : "Potion";
 		a_out.poison = g_waiting->IsPoison();
 		Colour(g_waiting, a_out.colour);
-		for (auto* ing : g_used) {
+		for (auto* used : g_used) {
 			if (static_cast<int>(a_out.ings.size()) >= hb::Flask::kMax) {
 				break;
 			}
 			Ingredient i;
-			i.form = ing;
-			i.name = ing->GetName() ? ing->GetName() : "Ingredient";
-			auto* m = ing->As<RE::TESModel>();
+			i.form = used;
+			i.name = used->GetName() ? used->GetName() : "Ingredient";
+			auto* m = used->As<RE::TESModel>();
 			i.model = m && m->GetModel() ? m->GetModel() : "";
-			i.prep = PrepOf(i.name, i.colour);
+			// by its name; failing that, by its mesh's name; a drink from a mod's recipe is poured
+			bool known = false;
+			i.prep = PrepOf(i.name, i.colour, known);
+			const char* how = "its name";
+			if (!known && !i.model.empty()) {
+				const auto byModel = PrepOfModel(i.model, i.colour, known);
+				if (known) {
+					i.prep = byModel;
+					how = "its mesh";
+				}
+			}
+			if (!known && used->Is(RE::FormType::AlchemyItem)) {
+				i.prep = Prep::Liquid;
+				i.colour[0] = 0.75f, i.colour[1] = 0.8f, i.colour[2] = 0.85f;
+				known = true;
+				how = "a drink";
+			}
 			i.powderKnown = PowderColour(i.name, i.powder);
 			{
 				const auto n = Lower(i.name);
 				i.bulb = n.find("garlic") != std::string::npos;
 				i.paste = i.bulb;
-				if (i.paste) {
-					i.hardness = 0.9;  // (a paste wants crushing smooth: a long while at the pestle)
+			}
+			bool hardKnown = false;
+			double hard = Hardness(i.name, hardKnown);
+			if (!hardKnown && !i.model.empty()) {
+				if (const double hm = HardnessOfModel(i.model); hm >= 0.0) {
+					hard = hm;
+					hardKnown = true;
 				}
 			}
-			// (a liquid mixes in at once, a powder nearly so: they go in last)
-			i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : Hardness(i.name);
+			// (a liquid mixes in at once, a powder nearly so: they go in last; a paste wants crushing smooth)
+			i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : i.paste ? 0.9 : hard;
+			// set by hand: wins over every guess
+			const Override* o = nullptr;
+			if (auto it = g_byForm.find(used->GetFormID()); it != g_byForm.end()) {
+				o = &it->second;
+			} else if (auto jt = g_byName.find(Lower(i.name)); jt != g_byName.end()) {
+				o = &jt->second;
+			}
+			if (o) {
+				if (o->prep >= 0) {
+					i.prep = static_cast<Prep>(o->prep);
+					i.paste = o->paste;
+					i.hardness = i.prep == Prep::Liquid || i.prep == Prep::Juice ? 0.05 : i.prep == Prep::Powder ? 0.12 : i.hardness;
+				}
+				if (o->hard >= 0.0f) {
+					i.hardness = std::clamp(static_cast<double>(o->hard), 0.0, 1.0);
+				}
+				if (o->colour[0] >= 0.0f) {
+					std::copy(std::begin(o->colour), std::end(o->colour), i.colour);
+				}
+				if (o->powder[0] >= 0.0f) {
+					std::copy(std::begin(o->powder), std::end(o->powder), i.powder);
+					i.powderKnown = true;
+				}
+				spdlog::info("  {} ({:08X}): set by hand", i.name, used->GetFormID());
+			} else if (!known || (!hardKnown && i.prep != Prep::Liquid && i.prep != Prep::Juice && i.prep != Prep::Powder)) {
+				const auto* file = used->GetFile(0);
+				spdlog::info("  {} ({:08X}, {}): {} - a guess. To set it: in Data\\SKSE\\Plugins\\Hearthbrew\\Ingredients\\*.ini, {}|0x{:X} = grind/chop/paste/powder/liquid/juice, hard 0..1",
+					i.name, used->GetFormID(), i.model, !known ? "nothing in its name or mesh to go by: ground, middling hard" : "its hardness", file ? file->GetFilename() : "Plugin.esp",
+					file && file->IsLight() ? (used->GetFormID() & 0xFFF) : (used->GetFormID() & 0xFFFFFF));
+			} else {
+				spdlog::info("  {}: by {}", i.name, how);
+			}
 			a_out.ings.push_back(std::move(i));
 		}
 		g_waiting = nullptr;

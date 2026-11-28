@@ -144,6 +144,8 @@ jobs:
           Copy-Item -Recurse assets/textures "$out/Data/textures"
           Copy-Item LICENSE.txt "$p/"
           Copy-Item assets/download/README.txt "$p/"
+          New-Item -ItemType Directory -Force -Path "$p/Ingredients" | Out-Null
+          Copy-Item assets/ingredients/*.ini "$p/Ingredients/"
 
       - name: Publish package to dist branch
         if: github.event_name == 'workflow_dispatch'

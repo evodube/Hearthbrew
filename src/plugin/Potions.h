@@ -26,7 +26,7 @@ namespace Potions
 
 	struct Ingredient
 	{
-		RE::IngredientItem* form = nullptr;
+		RE::TESBoundObject* form = nullptr;  // (an ingredient; or a mod recipe's water, oil, salt ...)
 		std::string         name;
 		std::string         model;     // meshes\-relative
 		double              hardness = 0.5;  // 0 a petal .. 1 a bone (how fine it grinds, how long it steeps)
@@ -58,8 +58,12 @@ namespace Potions
 	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name);
 
 	double Hardness(const std::string& a_name);
+	double Hardness(const std::string& a_name, bool& a_known);  // known: its name said (else middling)
 	bool   EspLoaded();  // Hearthbrew.esp is in the load order (its empty potions are the ranked ones)
 	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3]);
+	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3], bool& a_known);  // known: its name said
+	Prep   PrepOfModel(const std::string& a_model, float (&a_colour)[3], bool& a_known);  // by its mesh's file name
+	double HardnessOfModel(const std::string& a_model);  // -1: nothing to go by
 	bool   PowderColour(const std::string& a_name, float (&a_out)[3]);  // what it grinds to, if it's known
 
 	// SKSE co-save: which created potions are ours, and their names
