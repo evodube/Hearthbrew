@@ -2320,15 +2320,7 @@ namespace Brew
 						const float* c3 = in.Liquid() ? in.colour : in.dust;
 						const float  col[4] = { c3[0], c3[1], c3[2], 1.0f };
 						Spray(g_carry + Vec3{ (MouthAt().x - g_carry.x) * 0.3, (MouthAt().y - g_carry.y) * 0.3, -0.6 }, 3, col, 0.4, -2.0, in.Liquid() ? 0.1f : 0.06f, MouthAt().z - 1.0);
-						if (g_clock > g_pourSound) {
-							g_pourSound = g_clock + 0.32;
-							if (in.Liquid()) {
-								Audio::Take("pourliq_", 0.6f, 0.06f);
-							} else {
-								Audio::Take("pour_", 0.55f);
-								Audio::Take("plop_", 0.25f);
-							}
-						}
+						// (poured into the flask in silence)
 					}
 				}
 			}
