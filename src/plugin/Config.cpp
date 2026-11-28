@@ -153,7 +153,6 @@ namespace Config
 		}
 		v.debugOverlay = Bool("Debug", "Overlay", v.debugOverlay);
 		v.logInput = Bool("Debug", "LogInput", v.logInput);
-		v.freeIngredients = Bool("Debug", "FreeIngredients", v.freeIngredients);
 		g_values = v;
 		spdlog::info("Settings: {}, {}, Master +{:.0f}%, Failed -{:.0f}%, tilt {} zoom {} ui {}", v.enabled ? "on" : "off (the game's own alchemy)",
 			v.ask ? "asks each time" : "always by hand", v.maxBonus, v.failedPenalty, v.tiltDeg, v.zoom, v.uiScale);
