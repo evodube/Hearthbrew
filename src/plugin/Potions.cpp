@@ -87,17 +87,19 @@ namespace Potions
 
 		std::function<void()> g_onBrewed;
 
+		using AlchemySub = RE::CraftingSubMenus::CraftingSubMenus::AlchemyMenu;  // (the header nests its namespace twice)
+
 		void NotePicked()
 		{
 			auto* ui = RE::UI::GetSingleton();
 			auto  menu = ui ? ui->GetMenu<RE::CraftingMenu>() : RE::GPtr<RE::CraftingMenu>();
 			auto* sub = menu ? menu->GetCraftingSubMenu() : nullptr;
-			auto* alch = sub ? skyrim_cast<RE::CraftingSubMenus::AlchemyMenu*>(sub) : nullptr;
+			auto* alch = sub ? skyrim_cast<AlchemySub*>(sub) : nullptr;
 			if (!alch) {
 				return;
 			}
 			std::vector<RE::TESBoundObject*> picked;
-			auto add = [&](const RE::CraftingSubMenus::AlchemyMenu::MenuIngredientEntry& a_e) {
+			auto add = [&](const AlchemySub::MenuIngredientEntry& a_e) {
 				auto* obj = a_e.ingredient ? a_e.ingredient->object : nullptr;
 				if (obj && std::find(picked.begin(), picked.end(), obj) == picked.end()) {
 					picked.push_back(obj);
