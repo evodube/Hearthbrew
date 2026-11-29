@@ -92,13 +92,21 @@ namespace Scene
 		float    g_haze = 0.0f;
 		float    g_fireHeat = 0.0f;
 
-		// the game's own sounds (the fire, the bard, the wind) keep playing while it's paused: hush them in the lab
+		// the game's own sounds (the fire, the bard, the wind) keep playing while it's paused: hush them in the lab.
+		// The volumes they're given back are the ones they had before the lab: a category set back fades up, so one
+		// read again soon after (the lab opened again within moments, brewing several in a row) is still on its way up
+		// and would keep the game quieter each time.
 		std::vector<std::pair<RE::BGSSoundCategory*, float>> g_hushed;
+		std::unordered_map<RE::BGSSoundCategory*, float>      g_before;  // (each category's volume before the lab)
+		std::chrono::steady_clock::time_point                 g_unhushedAt{};
 		void HushGame(bool a_hush)
 		{
 			if (!a_hush) {
 				for (auto& [cat, vol] : g_hushed) {
 					cat->SetCategoryVolume(vol);
+				}
+				if (!g_hushed.empty()) {
+					g_unhushedAt = std::chrono::steady_clock::now();
 				}
 				g_hushed.clear();
 				return;
@@ -106,10 +114,17 @@ namespace Scene
 			if (!g_hushed.empty()) {
 				return;
 			}
+			const bool soon = g_unhushedAt.time_since_epoch().count() != 0 && std::chrono::steady_clock::now() - g_unhushedAt < std::chrono::seconds(8);
 			if (auto* dh = RE::TESDataHandler::GetSingleton()) {
 				for (auto* cat : dh->GetFormArray<RE::BGSSoundCategory>()) {
 					if (cat && !cat->parentCategory) {
-						g_hushed.emplace_back(cat, cat->GetCategoryVolume());
+						const float now = cat->GetCategoryVolume();
+						auto        it = g_before.find(cat);
+						// read afresh, unless it's still fading back up from the last time (or reads as silent)
+						if (it == g_before.end() || (!soon && now > 0.001f)) {
+							g_before[cat] = now;
+						}
+						g_hushed.emplace_back(cat, g_before[cat]);
 						cat->SetCategoryVolume(0.0f);
 					}
 				}
