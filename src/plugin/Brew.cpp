@@ -197,6 +197,8 @@ namespace Brew
 			// glass above the level, and the potion itself filled up to it
 			Scene::Id potGlass = -1, potFill = -1;
 			bool      vialPotion = false;
+			bool      potRelaxed = false;  // (its bottle's parts came hidden: drawn with its hidden parts too)
+			double    potWait = 0.0;
 			bool      potCorked = false;  // its own cork was found (a part named for it): hidden; the finished potion has it
 			int       potState = 0;       // 0 being measured, 1 its liquid drawn apart from its glass, 2 one piece (no liquid apart)
 			std::string potModel;
@@ -892,6 +894,8 @@ namespace Brew
 		{
 			g_liqAsk = 0;
 			P.vialPotion = false;
+			P.potRelaxed = false;
+			P.potWait = 0.0;
 			P.potCorked = false;
 			P.potState = 0;
 			P.potGlass = P.potFill = -1;
@@ -1004,6 +1008,9 @@ namespace Brew
 				if (!cork.empty()) {
 					Scene::HideShapes(P.potFill, cork);
 				}
+			}
+			if (P.potRelaxed) {
+				Scene::Relax(P.potFill);
 			}
 			Scene::Hide(P.potFill, true);
 			spdlog::info("Lab: the vial is the potion's own bottle, {}: parts {}; cork {}, liquid {}", P.potModel, names,
@@ -1540,6 +1547,9 @@ namespace Brew
 			if (m && m->GetModel() && *m->GetModel()) {
 				P.result = Scene::Add(m->GetModel());
 				Swaps(P.result, g_given);
+				if (P.result >= 0 && P.potRelaxed) {
+					Scene::Relax(P.result);  // (the same setup's bottles come with their parts hidden)
+				}
 				if (P.result >= 0) {
 					Scene::Hide(P.result, true);
 					if (P.vialPotion) {
@@ -3345,9 +3355,24 @@ namespace Brew
 				LiquidColour();
 				Pose p;
 				if (P.potState == 0) {
+					// measured, and with parts to sort: else (its parts all came hidden, as some setups load a potion's
+					// mesh) once more with its hidden parts drawn too; then our own vial
 					Vec3 mn, mx;
-					if (Scene::Bounds(P.potGlass, mn, mx)) {
+					if (Scene::Bounds(P.potGlass, mn, mx) && !Scene::ShapeBoxes(P.potGlass).empty()) {
 						SortPotionVial();
+					} else {
+						P.potWait += 1.0 / 60.0;
+						if (!P.potRelaxed && P.potWait > 0.5) {
+							spdlog::info("Lab: the potion's own bottle {} shows nothing ({}); trying it with its hidden parts", P.potModel, Scene::WhyNotDrawn(P.potGlass));
+							Scene::Relax(P.potGlass);
+							P.potRelaxed = true;
+							P.potWait = 0.0;
+						} else if (P.potRelaxed && P.potWait > 1.5) {
+							spdlog::warn("Lab: the potion's own bottle {} still shows nothing: using ours", P.potModel);
+							Scene::Remove(P.potGlass);
+							P.potGlass = -1;
+							P.vialPotion = false;
+						}
 					}
 				} else if (FitBox(P.potGlass, Kit::Mesh{}, g_vialAt, { 0.0, 0.0, L::kVialH }, 0.4, false, p)) {
 					P.potScale = p.s;

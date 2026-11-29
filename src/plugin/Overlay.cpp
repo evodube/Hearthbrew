@@ -638,7 +638,13 @@ namespace Overlay
 			return true;
 		}
 		const HWND fg = GetForegroundWindow();
-		return fg == w || GetAncestor(fg, GA_ROOTOWNER) == GetAncestor(w, GA_ROOTOWNER);
+		if (!fg || fg == w || GetAncestor(fg, GA_ROOTOWNER) == GetAncestor(w, GA_ROOTOWNER)) {
+			return true;
+		}
+		// any window of the game's own (a mod's window, the game's own child windows) counts as the game
+		DWORD pid = 0;
+		GetWindowThreadProcessId(fg, &pid);
+		return pid == GetCurrentProcessId();
 	}
 
 	void OnMenuDisplay()
