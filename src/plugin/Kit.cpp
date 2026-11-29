@@ -2,6 +2,7 @@
 // Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
 #include "Kit.h"
 
+#include <filesystem>
 #include <set>
 
 namespace Kit
@@ -299,9 +300,20 @@ namespace Kit
 			g_all.push_back({ f.shown, Squeeze(f.name), f.file, f.type });
 		}
 		spdlog::info("Lab: looking through {} meshes for the lab's things", forms.size());
-		if (OursMissing()) {
-			spdlog::error("Hearthbrew's meshes aren't installed: the game can't find meshes\\Hearthbrew\\Mortar.nif. "
-			              "Reinstall Hearthbrew with its whole Data folder (meshes, textures and SKSE); the lab's own things won't show without them");
+		{
+			// is it on the disk, and can the game see it? (the two differ when something stands between the game and its loose files)
+			std::error_code ec;
+			const auto      file = std::filesystem::current_path(ec) / "Data" / "meshes" / "Hearthbrew" / "Mortar.nif";
+			const bool      onDisk = std::filesystem::exists(file, ec);
+			const auto      size = onDisk ? std::filesystem::file_size(file, ec) : 0;
+			spdlog::info("Lab: our meshes: the game {} meshes\\Hearthbrew\\Mortar.nif; on disk at {}: {}", OursMissing() ? "can't find" : "finds",
+				file.string(), onDisk ? fmt::format("there ({} bytes)", size) : std::string("not there"));
+			if (OursMissing() && onDisk) {
+				spdlog::error("Hearthbrew's meshes are on the disk but the game can't load them: something is keeping the game from loose files "
+				              "(a mod that changes how files or archives are loaded, or the files' permissions)");
+			} else if (OursMissing()) {
+				spdlog::error("Hearthbrew's meshes aren't installed: reinstall Hearthbrew with its whole Data folder (meshes, textures and SKSE)");
+			}
 		}
 		for (int k = 0; k < static_cast<int>(Role::Count); ++k) {
 			const auto  role = static_cast<Role>(k);
