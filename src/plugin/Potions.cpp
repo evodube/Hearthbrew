@@ -20,6 +20,12 @@ namespace Potions
 		RE::AlchemyItem*                 g_waiting = nullptr;
 		bool                             g_fromPack = false;  // (the potion that reached the pack: the crafting event's can be the menu's "Unknown Potion")
 		std::vector<RE::TESBoundObject*> g_used;  // (ingredients, and whatever else a mod's recipe takes: water, oil, salt ...)
+		// what's ticked in the alchemy menu as it brews: the ingredients when they don't leave the pack the usual way
+		// (a mod that brews from nearby chests, or takes them some other way)
+		std::vector<RE::TESBoundObject*> g_picked;
+		// the brew just taken: its crafting and pack events can come a few frames apart, and the second isn't a new brew
+		RE::AlchemyItem*                      g_lastTaken = nullptr;
+		std::chrono::steady_clock::time_point g_lastTakenAt{};
 
 		// the hand-brewed potions: our empty potions (Hearthbrew.esp), each made into one, and what it is (kept in the
 		// co-save whole: the game's brewed potion it was made from comes and goes)
@@ -80,6 +86,40 @@ namespace Potions
 		}
 
 		std::function<void()> g_onBrewed;
+
+		void NotePicked()
+		{
+			auto* ui = RE::UI::GetSingleton();
+			auto  menu = ui ? ui->GetMenu<RE::CraftingMenu>() : RE::GPtr<RE::CraftingMenu>();
+			auto* sub = menu ? menu->GetCraftingSubMenu() : nullptr;
+			auto* alch = sub ? skyrim_cast<RE::CraftingSubMenus::AlchemyMenu*>(sub) : nullptr;
+			if (!alch) {
+				return;
+			}
+			std::vector<RE::TESBoundObject*> picked;
+			auto add = [&](const RE::CraftingSubMenus::AlchemyMenu::MenuIngredientEntry& a_e) {
+				auto* obj = a_e.ingredient ? a_e.ingredient->object : nullptr;
+				if (obj && std::find(picked.begin(), picked.end(), obj) == picked.end()) {
+					picked.push_back(obj);
+				}
+			};
+			for (const auto idx : alch->selectedIndexes) {
+				if (idx < alch->ingredientEntries.size()) {
+					add(alch->ingredientEntries[idx]);
+				}
+			}
+			if (picked.size() < 2) {
+				for (const auto& e : alch->ingredientEntries) {
+					if (e.isSelected) {
+						add(e);
+					}
+				}
+			}
+			if (picked.size() >= 2) {
+				std::lock_guard lk(g_mtx);
+				g_picked = std::move(picked);
+			}
+		}
 
 		// What a brew can be made of: an ingredient; or, for a mod's recipe at the lab, a drink (water, wine, oil) or a
 		// misc item (salt, a dust) - but not the bottle or jar it all goes into
@@ -237,6 +277,9 @@ namespace Potions
 		{
 			{
 				std::lock_guard lk(g_mtx);
+				if (a_potion == g_lastTaken && std::chrono::steady_clock::now() - g_lastTakenAt < std::chrono::seconds(2)) {
+					return;  // (the same brew's other event, late)
+				}
 				if (g_waiting == a_potion || (g_waiting && g_fromPack && !a_inPack)) {
 					return;  // (the crafting event and the pack's both say so; the pack's is the one)
 				}
@@ -263,6 +306,7 @@ namespace Potions
 			{
 				auto* potion = a_e && a_e->item ? a_e->item->As<RE::AlchemyItem>() : nullptr;
 				if (potion && !potion->IsFood() && Config::Get().enabled && AtAlchemyLab()) {
+					NotePicked();
 					Brewed(potion, false);
 				}
 				return RE::BSEventNotifyControl::kContinue;
@@ -283,6 +327,7 @@ namespace Potions
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				if (a_e->oldContainer == kPlayer && a_e->newContainer == 0) {
+					NotePicked();
 					if (auto* used = Usable(form)) {
 						std::lock_guard lk(g_mtx);
 						if (std::find(g_used.begin(), g_used.end(), used) == g_used.end()) {
@@ -792,10 +837,22 @@ namespace Potions
 		std::lock_guard lk(g_mtx);
 		if (!g_waiting) {
 			g_used.clear();
+			g_picked.clear();
 			return false;
+		}
+		if (g_used.size() < 2 && g_picked.size() >= 2) {
+			spdlog::info("  (the ingredients didn't leave the pack the usual way: taken from what was ticked in the alchemy menu)");
+			g_used.clear();
+			for (auto* p : g_picked) {
+				if (auto* u = Usable(p)) {
+					g_used.push_back(u);
+				}
+			}
 		}
 		a_out = Brew{};
 		a_out.potion = g_waiting;
+		g_lastTaken = g_waiting;
+		g_lastTakenAt = std::chrono::steady_clock::now();
 		a_out.name = g_waiting->GetName() ? g_waiting->GetName() : "Potion";
 		a_out.poison = g_waiting->IsPoison();
 		Colour(g_waiting, a_out.colour);
@@ -878,6 +935,7 @@ namespace Potions
 		g_waiting = nullptr;
 		g_fromPack = false;
 		g_used.clear();
+		g_picked.clear();
 		spdlog::info("Brewing {} ({:08X}) from {} ingredients", a_out.name, a_out.potion->GetFormID(), a_out.ings.size());
 		return true;
 	}
@@ -1100,5 +1158,6 @@ namespace Potions
 		}
 		g_waiting = nullptr;
 		g_used.clear();
+		g_picked.clear();
 	}
 }
