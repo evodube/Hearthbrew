@@ -4490,7 +4490,7 @@ namespace Brew
 			spdlog::error("The lab couldn't draw for 6 s (nothing on screen to click): closed, the game's own {} is kept. "
 			              "Something between the game and the screen (ENB, ReShade, an overlay, frame generation) may be in the way",
 				g_brew.name);
-			RE::DebugNotification("Hearthbrew couldn't draw the lab here, so the game's own potion was kept. See Hearthbrew.log.");
+			RE::SendHUDMessage::ShowHUDMessage("Hearthbrew couldn't draw the lab here, so the game's own potion was kept. See Hearthbrew.log.");
 			CloseLab();
 			return;
 		}
