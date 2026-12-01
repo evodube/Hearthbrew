@@ -850,6 +850,27 @@ namespace Potions
 					g_used.push_back(u);
 				}
 			}
+		} else if (g_picked.size() >= 2) {
+			// what was ticked is the recipe: an ingredient that left the pack but wasn't ticked was taken by something
+			// else at the same moment (another mod, as effects are learned), and isn't in the brew; a mod's recipe
+			// extras (water, oil, salt: not ingredients) stay
+			std::vector<RE::TESBoundObject*> kept;
+			for (auto* u : g_used) {
+				const bool ingredient = u->Is(RE::FormType::Ingredient);
+				if (!ingredient || std::find(g_picked.begin(), g_picked.end(), u) != g_picked.end()) {
+					kept.push_back(u);
+				} else {
+					spdlog::info("  {} left the pack too, but wasn't ticked: not in the brew", u->GetName());
+				}
+			}
+			for (auto* p : g_picked) {
+				if (std::find(kept.begin(), kept.end(), p) == kept.end()) {
+					if (auto* u = Usable(p)) {
+						kept.push_back(u);
+					}
+				}
+			}
+			g_used = std::move(kept);
 		}
 		a_out = Brew{};
 		a_out.potion = g_waiting;
