@@ -4480,6 +4480,20 @@ namespace Brew
 		if (g_phase == Phase::Idle) {
 			return;
 		}
+		// the lab open but nothing drawing it (another program owns the screen, an overlay or frame generation the lab
+		// can't draw into): it would hold the game with nothing to click, so it closes and the game's potion is kept
+		// (counted in the lab's own time, so a long hitch or the game in the background doesn't count)
+		static double s_undrawn = 0.0;
+		s_undrawn = Overlay::SecondsSinceDrawn() > 1.0f ? s_undrawn + dt : 0.0;
+		if (s_undrawn > 6.0) {
+			s_undrawn = 0.0;
+			spdlog::error("The lab couldn't draw for 6 s (nothing on screen to click): closed, the game's own {} is kept. "
+			              "Something between the game and the screen (ENB, ReShade, an overlay, frame generation) may be in the way",
+				g_brew.name);
+			RE::DebugNotification("Hearthbrew couldn't draw the lab here, so the game's own potion was kept. See Hearthbrew.log.");
+			CloseLab();
+			return;
+		}
 		HandleKeys();
 		if (g_phase == Phase::Brewing && !g_confirm && !g_help) {
 			HandleInput(dt);
