@@ -6,10 +6,139 @@
 #include "Brew.h"
 #include "Overlay.h"
 
+#include <TlHelp32.h>
+#include <cwctype>
+
 namespace Scene
 {
 	namespace
 	{
+		const char* ErrName(RE::BSResource::ErrorCode a_err)
+		{
+			switch (a_err) {
+			case RE::BSResource::ErrorCode::kNone: return "none";
+			case RE::BSResource::ErrorCode::kNotExist: return "not found";
+			case RE::BSResource::ErrorCode::kInvalidPath: return "bad path";
+			case RE::BSResource::ErrorCode::kFileError: return "file error";
+			case RE::BSResource::ErrorCode::kInvalidType: return "wrong type";
+			case RE::BSResource::ErrorCode::kMemoryError: return "out of memory";
+			case RE::BSResource::ErrorCode::kBusy: return "busy";
+			case RE::BSResource::ErrorCode::kInvalidParam: return "bad parameter";
+			case RE::BSResource::ErrorCode::kUnsupported: return "unsupported";
+			default: return "?";
+			}
+		}
+
+		std::string ModuleAt(std::uintptr_t a_addr)
+		{
+			HMODULE mod = nullptr;
+			wchar_t path[MAX_PATH]{};
+			if (!a_addr || !::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+							   reinterpret_cast<LPCWSTR>(a_addr), &mod)) {
+				return "nothing loaded";
+			}
+			::GetModuleFileNameW(mod, path, MAX_PATH);
+			return fmt::format("{}+0x{:X}", std::filesystem::path(path).filename().string(), a_addr - reinterpret_cast<std::uintptr_t>(mod));
+		}
+
+		// Where does a jump at the start of a function go? (another plugin's hook puts one there)
+		std::uintptr_t JumpTarget(const std::uint8_t* a_op)
+		{
+			if (a_op[0] == 0xE9) {  // jmp rel32
+				return reinterpret_cast<std::uintptr_t>(a_op) + 5 + *reinterpret_cast<const std::int32_t*>(a_op + 1);
+			}
+			if (a_op[0] == 0xFF && a_op[1] == 0x25) {  // jmp [rip+rel32]
+				const auto slot = reinterpret_cast<std::uintptr_t>(a_op) + 6 + *reinterpret_cast<const std::int32_t*>(a_op + 2);
+				return *reinterpret_cast<const std::uintptr_t*>(slot);
+			}
+			if ((a_op[0] == 0x48 || a_op[0] == 0x49) && (a_op[1] >= 0xB8 && a_op[1] <= 0xBF)) {  // mov r64, imm64; jmp r64
+				if ((a_op[10] == 0xFF && (a_op[11] & 0xF8) == 0xE0) || (a_op[10] == 0x41 && a_op[11] == 0xFF)) {
+					return *reinterpret_cast<const std::uintptr_t*>(a_op + 2);
+				}
+			}
+			return 0;
+		}
+
+		// Our meshes didn't load though the game can open the file: write down everything that could tell why
+		void DiagnoseMesh(const std::string& a_path, RE::BSResource::ErrorCode a_err)
+		{
+			spdlog::error("Mesh check: the game's model loader won't load {} ({} - error {})", a_path, ErrName(a_err), static_cast<int>(a_err));
+
+			// 1. can the game's file system open it, and what's in it?
+			{
+				RE::BSResourceNiBinaryStream stream("meshes\\" + a_path);
+				if (!stream.good()) {
+					spdlog::error("Mesh check: the game can't open meshes\\{} either ({}): the file isn't where the game looks", a_path, ErrName(stream.lastError));
+				} else {
+					char head[96]{};
+					stream.read(head, static_cast<std::uint32_t>(sizeof(head)));
+					const std::string_view text(head, sizeof(head));
+					const auto             nl = text.find('\n');
+					if (nl == std::string_view::npos || nl + 17 > sizeof(head)) {
+						spdlog::error("Mesh check: the game opens it, but it doesn't start like a mesh: '{}'", std::string(text.substr(0, 40)));
+					} else {
+						std::uint32_t ver = 0, user = 0, blocks = 0, bs = 0;
+						std::memcpy(&ver, head + nl + 1, 4);
+						std::memcpy(&user, head + nl + 6, 4);
+						std::memcpy(&blocks, head + nl + 10, 4);
+						std::memcpy(&bs, head + nl + 14, 4);
+						spdlog::info("Mesh check: the game opens it: '{}', version {:X}, user {}, {} blocks, Bethesda version {} ({})", std::string(text.substr(0, nl)), ver,
+							user, blocks, bs, bs == 100 ? "Skyrim SE, as it should be" : "NOT Skyrim SE's 100");
+					}
+				}
+			}
+
+			// 2. does the same path in lower case load? (a loader keyed by exact path)
+			{
+				std::string lower = a_path;
+				std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				RE::NiPointer<RE::NiNode>         node;
+				RE::BSModelDB::DBTraits::ArgsType args{};
+				const auto                        err = RE::BSModelDB::Demand(lower.c_str(), node, args);
+				spdlog::info("Mesh check: as '{}': {}", lower, node ? "loads" : fmt::format("{} (error {})", ErrName(err), static_cast<int>(err)));
+			}
+
+			// 3. is the game's model loader hooked by another plugin?
+			{
+				REL::Relocation<std::uintptr_t> demand{ RELOCATION_ID(74040, 75782) };
+				const auto*                     op = reinterpret_cast<const std::uint8_t*>(demand.address());
+				std::string                     bytes;
+				for (int i = 0; i < 16; ++i) {
+					bytes += fmt::format("{:02X} ", op[i]);
+				}
+				const auto to = JumpTarget(op);
+				if (to) {
+					spdlog::warn("Mesh check: the game's model loader ({}) is hooked: it jumps to {}", ModuleAt(demand.address()), ModuleAt(to));
+				} else {
+					spdlog::info("Mesh check: the game's model loader ({}) starts as the game's own: {}", ModuleAt(demand.address()), bytes);
+				}
+			}
+
+			// 4. the SKSE plugins in the game, for a mod that changes how meshes are loaded
+			{
+				std::vector<std::string> names;
+				if (const HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, ::GetCurrentProcessId()); snap != INVALID_HANDLE_VALUE) {
+					MODULEENTRY32W me{};
+					me.dwSize = sizeof(me);
+					for (BOOL ok = ::Module32FirstW(snap, &me); ok; ok = ::Module32NextW(snap, &me)) {
+						std::wstring path = me.szExePath;
+						std::wstring low = path;
+						std::transform(low.begin(), low.end(), low.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+						if (low.find(L"\\skse\\plugins\\") != std::wstring::npos || low.find(L"\\usvfs") != std::wstring::npos ||
+							low.find(L"\\d3d11.dll") != std::wstring::npos || low.find(L"\\dxgi.dll") != std::wstring::npos) {
+							names.push_back(std::filesystem::path(path).filename().string());
+						}
+					}
+					::CloseHandle(snap);
+				}
+				std::string list;
+				for (const auto& n : names) {
+					list += (list.empty() ? "" : ", ") + n;
+				}
+				spdlog::info("Mesh check: {} plugins and loaders in the game: {}", names.size(), list);
+			}
+		}
+
 		constexpr std::string_view kMenuName = "HearthbrewMenu";
 
 		struct Prop
@@ -137,7 +266,7 @@ namespace Scene
 			RE::BSModelDB::DBTraits::ArgsType args{};
 			const auto                        err = RE::BSModelDB::Demand(a_path.c_str(), node, args);
 			if (!node) {
-				spdlog::warn("Could not load mesh {} (error {})", a_path, static_cast<int>(err));
+				spdlog::warn("Could not load mesh {} ({} - error {})", a_path, ErrName(err), static_cast<int>(err));
 				return nullptr;
 			}
 			// each prop needs its own copy: the database hands out one shared node per file
@@ -884,13 +1013,34 @@ namespace Scene
 	{
 		// loaded once now (the game's model cache keeps them while they're held), so opening the lab only copies them
 		static std::vector<RE::NiPointer<RE::NiNode>> s_held;
+		int                                           loaded = 0, oursLoaded = 0, ours = 0;
+		std::string                                   failed;
+		std::string                                   firstOurs;
+		RE::BSResource::ErrorCode                     firstErr{};
 		for (const auto& m : a_models) {
 			RE::NiPointer<RE::NiNode>         node;
 			RE::BSModelDB::DBTraits::ArgsType args{};
-			RE::BSModelDB::Demand(m.c_str(), node, args);
+			const auto                        err = RE::BSModelDB::Demand(m.c_str(), node, args);
+			const bool                        isOurs = m.rfind("Hearthbrew\\", 0) == 0;
+			ours += isOurs;
 			if (node) {
 				s_held.push_back(node);
+				++loaded;
+				oursLoaded += isOurs;
+				continue;
 			}
+			failed += fmt::format("{}{} ({})", failed.empty() ? "" : ", ", m, static_cast<int>(err));
+			if (isOurs && firstOurs.empty() && err != RE::BSResource::ErrorCode::kNone) {
+				firstOurs = m;
+				firstErr = err;
+			}
+		}
+		spdlog::info("Preload: {} of {} meshes loaded ({} of {} of ours)", loaded, a_models.size(), oursLoaded, ours);
+		if (!failed.empty()) {
+			spdlog::warn("Preload: didn't load: {}", failed);
+		}
+		if (!firstOurs.empty()) {
+			DiagnoseMesh(firstOurs, firstErr);
 		}
 	}
 
