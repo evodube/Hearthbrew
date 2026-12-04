@@ -133,6 +133,11 @@ namespace Ui
 			s_ranges.push_back(f.ranges);
 		}
 		int merged = 0;
+		// The letters beyond Latin-1 (Chinese, Japanese, Korean: a thousand and more of them) are merged into every one
+		// of the fonts; at their full size in the big title fonts, at 4K, the atlas outgrows what a texture can be and the
+		// lab can't draw. So they're drawn from a smaller rendering in the bigger fonts (the same size on screen, a little
+		// softer), smaller again if the atlas is still too big, and left out only if nothing else fits.
+		float mergeCap = 0.0f;  // (the biggest a merged letter is rendered at, in pixels; 0: as big as its font)
 		auto load = [&](const char* a_file, const char* a_fallback, float a_size, const ImWchar* a_ranges) -> ImFont* {
 			std::string p = ours + a_file;
 			if (!std::filesystem::exists(p, ec)) {
@@ -145,7 +150,7 @@ namespace Ui
 			fc.OversampleH = 2;
 			fc.OversampleV = 1;
 			ImFont* font = io.Fonts->AddFontFromFileTTF(p.c_str(), a_size * g_ui, &fc, a_ranges);
-			if (font) {
+			if (font && mergeCap >= 0.0f) {
 				for (size_t i = 0; i < fallbacks.size(); ++i) {
 					for (const char* file : fallbacks[i].files) {
 						const std::string fp = sys + file;
@@ -157,6 +162,9 @@ namespace Ui
 						mc.OversampleH = 1;
 						mc.OversampleV = 1;
 						mc.PixelSnapH = true;
+						if (mergeCap > 0.0f && a_size * g_ui > mergeCap) {
+							mc.RasterizerDensity = mergeCap / (a_size * g_ui);
+						}
 						if (io.Fonts->AddFontFromFileTTF(fp.c_str(), a_size * g_ui, &mc, s_ranges[i].Data)) {
 							++merged;
 						}
@@ -166,20 +174,40 @@ namespace Ui
 			}
 			return font;
 		};
-		F.sans = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 20.0f, kText);
-		F.sansSemi = load("BarlowCondensed-SemiBold.ttf", "arialnb.ttf", 13.0f, kText);
-		F.tiny = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 15.0f, kText);
-		F.menu = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 24.0f, kText);
-		F.toastLong = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 26.0f, kCaps);
-		F.toast = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 44.0f, kCaps);
-		F.titleMid = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 64.0f, kCaps);
-		F.title = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 92.0f, kCaps);
-		F.book = load("IMFellEnglish-Regular.ttf", "georgia.ttf", 19.0f, kText);
-		F.bookIt = load("IMFellEnglish-Italic.ttf", "georgiai.ttf", 17.0f, kText);
-		F.bookSC = load("IMFellEnglishSC-Regular.ttf", "georgia.ttf", 28.0f, kText);
-		F.bookSCsm = load("IMFellEnglishSC-Regular.ttf", "georgia.ttf", 17.0f, kText);
-		F.hand = load("Fondamento-Regular.ttf", "georgiai.ttf", 21.0f, kText);
-		F.handBig = load("Fondamento-Regular.ttf", "georgiai.ttf", 34.0f, kText);
+		auto loadAll = [&] {
+			F.sans = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 20.0f, kText);
+			F.sansSemi = load("BarlowCondensed-SemiBold.ttf", "arialnb.ttf", 13.0f, kText);
+			F.tiny = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 15.0f, kText);
+			F.menu = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 24.0f, kText);
+			F.toastLong = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 26.0f, kCaps);
+			F.toast = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 44.0f, kCaps);
+			F.titleMid = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 64.0f, kCaps);
+			F.title = load("BarlowCondensed-Medium.ttf", "arialn.ttf", 92.0f, kCaps);
+			F.book = load("IMFellEnglish-Regular.ttf", "georgia.ttf", 19.0f, kText);
+			F.bookIt = load("IMFellEnglish-Italic.ttf", "georgiai.ttf", 17.0f, kText);
+			F.bookSC = load("IMFellEnglishSC-Regular.ttf", "georgia.ttf", 28.0f, kText);
+			F.bookSCsm = load("IMFellEnglishSC-Regular.ttf", "georgia.ttf", 17.0f, kText);
+			F.hand = load("Fondamento-Regular.ttf", "georgiai.ttf", 21.0f, kText);
+			F.handBig = load("Fondamento-Regular.ttf", "georgiai.ttf", 34.0f, kText);
+		};
+		constexpr int kMaxTex = 8192;  // (the atlas texture's side, at most: comfortably within any card's limit)
+		io.Fonts->TexDesiredWidth = 4096;
+		const float caps[] = { 0.0f, 40.0f, 26.0f, 16.0f, -1.0f };  // (-1: no merged letters)
+		for (const float cap : caps) {
+			io.Fonts->Clear();
+			merged = 0;
+			mergeCap = cap;
+			loadAll();
+			io.Fonts->Build();
+			if (io.Fonts->TexWidth <= kMaxTex && io.Fonts->TexHeight <= kMaxTex && io.Fonts->TexHeight > 0) {
+				if (cap != 0.0f) {
+					spdlog::info("Interface: the fonts' atlas is {}x{} with {}", io.Fonts->TexWidth, io.Fonts->TexHeight,
+						cap > 0.0f ? fmt::format("the letters beyond Latin-1 drawn from {:.0f}-pixel renderings", cap) : std::string("no letters beyond Latin-1 (too many to fit)"));
+				}
+				break;
+			}
+			spdlog::warn("Interface: the fonts' atlas would be {}x{}, too big for a texture: trying it smaller", io.Fonts->TexWidth, io.Fonts->TexHeight);
+		}
 		ImFont* any = F.sans ? F.sans : io.Fonts->AddFontDefault();
 		for (ImFont** f : { &F.sans, &F.sansSemi, &F.tiny, &F.menu, &F.toastLong, &F.toast, &F.titleMid, &F.title, &F.book, &F.bookIt, &F.bookSC, &F.bookSCsm,
 				 &F.hand, &F.handBig }) {
