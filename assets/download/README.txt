@@ -12,6 +12,7 @@ Brew a potion at an alchemy lab as always. Then:
 Controls in the lab
   Left button      hold to pick up or turn, let go to put down; drag the flask's stopper to its mouth to seal it
   Right button     put back what you're holding
+  Left / Right     how many potions at once (asking card, up to 5)
   H                how to brew
   M                the sound panel: a slider for every sound
   Tab / Esc        stop brewing (you keep the game's own potion)
