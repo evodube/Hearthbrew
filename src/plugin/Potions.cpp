@@ -963,8 +963,63 @@ namespace Potions
 		return true;
 	}
 
-	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name)
+	int MaxBatch(const Brew& a_brew)
 	{
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		if (!pc || !a_brew.potion || a_brew.ings.empty()) {
+			return 1;
+		}
+		const auto counts = pc->GetInventoryCounts();
+		int        extra = kMaxBatch - 1;
+		for (const auto& in : a_brew.ings) {
+			if (!in.form) {
+				continue;
+			}
+			const auto it = counts.find(in.form);
+			extra = (std::min)(extra, it == counts.end() ? 0 : (std::max)(0, it->second));
+		}
+		return 1 + (std::max)(0, extra);
+	}
+
+	void TakeBatch(const Brew& a_brew, int a_extra)
+	{
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		if (!pc || a_extra <= 0) {
+			return;
+		}
+		for (const auto& in : a_brew.ings) {
+			if (in.form) {
+				pc->RemoveItem(in.form, a_extra, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+			}
+		}
+		spdlog::info("Brewing {} more at once: the ingredients for them taken", a_extra);
+	}
+
+	void GiveExtraPlain(const Brew& a_brew, int a_extra)
+	{
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		if (pc && a_brew.potion && a_extra > 0) {
+			pc->AddObjectToContainer(a_brew.potion, nullptr, a_extra, nullptr);
+		}
+	}
+
+	void AwardXp(const Brew& a_brew, double a_share)
+	{
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		if (!pc || !a_brew.potion || a_share <= 0.0) {
+			return;
+		}
+		// (the game advances Alchemy by the potion's worth for each one brewed: the same, scaled)
+		const float use = static_cast<float>(a_brew.potion->GetGoldValue() * a_share);
+		if (use > 0.0f) {
+			pc->AddSkillExperience(RE::ActorValue::kAlchemy, use);
+			spdlog::info("Alchemy experience: {:.0f}% more of a brew's ({:.1f})", a_share * 100.0, use);
+		}
+	}
+
+	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name, int a_count)
+	{
+		a_count = std::clamp(a_count, 1, kMaxBatch);
 		a_name = a_brew.name;
 		auto* plain = a_brew.potion;
 		auto* pc = RE::PlayerCharacter::GetSingleton();
@@ -999,6 +1054,7 @@ namespace Potions
 			want.fx.push_back(x);
 		}
 		if (want.fx.empty()) {
+			GiveExtraPlain(a_brew, a_count - 1);
 			return plain;
 		}
 		// the same one made before (same rank, same effects within a hair), or the next empty potion
@@ -1039,12 +1095,13 @@ namespace Potions
 		auto* made = slot >= 0 ? SlotForm(slot) : nullptr;
 		if (!made) {
 			spdlog::warn("Couldn't make the hand-brewed {} (is Hearthbrew.esp enabled? all {} potions used?): the game's own is kept", a_brew.name, EspIds::kPotionSlots);
+			GiveExtraPlain(a_brew, a_count - 1);
 			return plain;
 		}
 		a_name = made->GetName() ? made->GetName() : a_brew.name;
 		pc->RemoveItem(plain, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-		pc->AddObjectToContainer(made, nullptr, 1, nullptr);
-		spdlog::info("Gave {} (potion {:03}, {:08X}): {} {:+.0f}%, worth {}", a_name, slot, made->GetFormID(), hb::RankName(a_rank), b * 100.0, made->GetGoldValue());
+		pc->AddObjectToContainer(made, nullptr, a_count, nullptr);
+		spdlog::info("Gave {} x{} (potion {:03}, {:08X}): {} {:+.0f}%, worth {}", a_name, a_count, slot, made->GetFormID(), hb::RankName(a_rank), b * 100.0, made->GetGoldValue());
 		return made;
 	}
 

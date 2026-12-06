@@ -55,7 +55,16 @@ namespace Potions
 
 	// Swaps the player's newly brewed potion for the hand-brewed one at a rank; returns what was given (the game's own
 	// if it couldn't be made) and its name
-	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name);
+	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name, int a_count = 1);
+
+	// Brewing several at once (the same recipe, the same rank): how many the pack holds the ingredients for, the one
+	// already brewed included (1 .. kMaxBatch); and taking the ingredients for the extra ones
+	inline constexpr int kMaxBatch = 5;
+	int  MaxBatch(const Brew& a_brew);
+	void TakeBatch(const Brew& a_brew, int a_extra);
+	void GiveExtraPlain(const Brew& a_brew, int a_extra);  // (Quick Brew: more of the game's own)
+	// Alchemy experience, as a share of what the game gives for brewing this potion once
+	void AwardXp(const Brew& a_brew, double a_share);
 
 	double Hardness(const std::string& a_name);
 	double Hardness(const std::string& a_name, bool& a_known);  // known: its name said (else middling)

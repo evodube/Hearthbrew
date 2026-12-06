@@ -302,6 +302,8 @@ namespace Brew
 		// the result
 		hb::Result       g_result;
 		RE::AlchemyItem* g_given = nullptr;
+		int              g_batch = 1;     // how many brewed at once (the same recipe, the same rank)
+		int              g_batchMax = 1;  // as many as the pack holds the ingredients for (up to Potions::kMaxBatch)
 		std::string      g_givenName;
 		double           g_servedAt = 0.0;
 		bool             g_unranked = false;  // it couldn't be made into the ranked potion: the game's own was kept
@@ -1468,6 +1470,8 @@ namespace Brew
 			Scene::SetCamera({ -1.0, 0.0, 4.0 }, 84.0f, true);
 			Audio::Ready();
 			g_phase = Config::Get().ask ? Phase::Ask : Phase::Brewing;
+			g_batch = 1;
+			g_batchMax = Potions::MaxBatch(g_brew);
 			if (!Potions::EspLoaded()) {
 				Toast(Tr("Hearthbrew.esp isn't enabled: this potion can't be ranked"));
 			}
@@ -1527,7 +1531,15 @@ namespace Brew
 			}
 			const auto& cfg = Config::Get();
 			g_result = g_flask->Score(cfg.maxBonus / 100.0, cfg.failedPenalty / 100.0);
-			g_given = Potions::Give(g_brew, g_result.rank, g_givenName);
+			// several at once: their ingredients taken now (as many as the pack still holds), each made the same
+			g_batch = std::clamp(g_batch, 1, Potions::MaxBatch(g_brew));
+			Potions::TakeBatch(g_brew, g_batch - 1);
+			g_given = Potions::Give(g_brew, g_result.rank, g_givenName, g_batch);
+			// the experience: the extra share for brewing by hand, and the extra potions' own (with their share)
+			{
+				const double share = cfg.xpBonus / 100.0;
+				Potions::AwardXp(g_brew, share + (g_batch - 1) * (1.0 + share));
+			}
 			g_unranked = g_given == g_brew.potion;
 			g_phase = Phase::Result;
 			g_servedAt = g_clock;
@@ -3523,7 +3535,13 @@ namespace Brew
 					}
 					break;
 				case Act::Quick:
-					spdlog::info("Quick Brew: the game's own {}", g_brew.name);
+					if (g_phase == Phase::Ask && g_batch > 1) {
+						g_batch = std::clamp(g_batch, 1, Potions::MaxBatch(g_brew));
+						Potions::TakeBatch(g_brew, g_batch - 1);
+						Potions::GiveExtraPlain(g_brew, g_batch - 1);
+						Potions::AwardXp(g_brew, g_batch - 1.0);  // (each extra one as the game gives)
+					}
+					spdlog::info("Quick Brew: the game's own {}{}", g_brew.name, g_batch > 1 ? fmt::format(" x{}", g_batch) : std::string());
 					CloseLab();
 					return;
 				case Act::Abandon:
@@ -3589,6 +3607,8 @@ namespace Brew
 					} else if (g_phase == Phase::Result) {
 						Post(Act::Done);
 					}
+				} else if ((key == 0xCB || key == 0xCD) && g_phase == Phase::Ask) {  // Left, Right: how many at once
+					g_batch = std::clamp(g_batch + (key == 0xCD ? 1 : -1), 1, g_batchMax);
 				} else if (key == 0x12 || key == 0x1C) {  // E, Enter
 					if (g_phase == Phase::Ask) {
 						Post(Act::ByHand);
@@ -3834,7 +3854,7 @@ namespace Brew
 		void AskCard(float W, float H)
 		{
 			Vignette(ImGui::GetBackgroundDrawList(), W, H);
-			const float  w = S(520), h = S(300) + S(26) * static_cast<float>(g_brew.ings.size());
+			const float  w = S(520), h = S(360) + S(26) * static_cast<float>(g_brew.ings.size());
 			const ImVec2 pos(W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f);
 			BeginArea("##ask", pos, ImVec2(w, h));
 			auto* dl = ImGui::GetWindowDrawList();
@@ -3849,6 +3869,23 @@ namespace Brew
 				y += S(26);
 			}
 			y += S(10);
+			// how many at once: as many as the pack holds the ingredients for, up to five
+			{
+				const float cx = pos.x + w * 0.5f;
+				if (MenuBtnInk("fewer", "<", cx - S(70), y, g_batch > 1)) {
+					g_batch = (std::max)(1, g_batch - 1);
+					Audio::Play({ "ui_hover", 0.6f });
+				}
+				TextC(dl, F.bookSC, cx, y + S(3), kInk, g_batch == 1 ? std::string(Tr("One potion")) : TrF("{} potions", g_batch), 0.04f);
+				if (MenuBtnInk("more", ">", cx + S(70), y, g_batch < g_batchMax)) {
+					g_batch = (std::min)(g_batchMax, g_batch + 1);
+					Audio::Play({ "ui_hover", 0.6f });
+				}
+				y += S(34);
+				TextC(dl, F.bookIt, cx, y, Alpha(kInkSoft, 0.8f),
+					g_batchMax > 1 ? TrF("Ingredients for up to {} in your pack (all made alike)", g_batchMax) : std::string(Tr("Ingredients for one in your pack")));
+				y += S(26);
+			}
 			FadeRule(dl, pos.x + S(40), pos.x + w - S(40), y, 0.5f, kInkSoft);
 			y += S(22);
 			if (MenuBtnInk("hand", Tr("Brew by Hand"), pos.x + w * 0.5f, y, true)) {
@@ -4313,7 +4350,7 @@ namespace Brew
 			}
 			TextC(bg, F.title, W * 0.5f, ty, Alpha(col, a), title, 0.12f, 0.9f * a);
 			DiamondRule(bg, W * 0.5f, ty + F.title->FontSize + S(12), S(520));
-			TextC(bg, F.menu, W * 0.5f, ty + F.title->FontSize + S(26), Alpha(kGrey, a), Upper(g_givenName), 0.2f, 0.8f);
+			TextC(bg, F.menu, W * 0.5f, ty + F.title->FontSize + S(26), Alpha(kGrey, a), Upper(g_batch > 1 ? fmt::format("{}  x{}", g_givenName, g_batch) : g_givenName), 0.2f, 0.8f);
 			{
 				const double b = g_result.bonus;
 				const auto   s = std::abs(b) < 0.0005 ? std::string(Tr("As strong as the game's own")) : TrF("{}{:.0f}% strength, duration and worth", b > 0 ? "+" : "-", std::abs(b) * 100.0);

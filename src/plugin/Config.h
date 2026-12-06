@@ -25,6 +25,7 @@ namespace Config
 
 		// The potions
 		float maxBonus = 20.0f;      // percent a Master potion adds to the game's (strength, duration, price)
+		float xpBonus = 25.0f;       // percent more Alchemy experience for a potion brewed by hand
 		float failedPenalty = 5.0f;  // percent a Failed one loses
 		std::string names[5]{ "Failed {name}", "Apprentice {name}", "Adept {name}", "Expert {name}", "Master {name}" };
 

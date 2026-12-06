@@ -30,12 +30,14 @@ namespace Menu
 		{
 			auto& v = Config::Edit();
 			UI::SeparatorText("Hearthbrew");
-			Changed(UI::Checkbox(L("Brew by hand at alchemy labs").c_str(), &v.enabled));
-			Hint("Off: the alchemy lab is the game's own.");
+			Changed(UI::Checkbox(L("Hearthbrew on").c_str(), &v.enabled));
+			Hint("Off: Hearthbrew stays out of the way and the alchemy lab is the game's own (vanilla). Potions already brewed by hand keep working.");
 			Changed(UI::Checkbox(L("Ask each time").c_str(), &v.ask));
 			Hint("After each potion: Quick Brew (the game's own) or Brew by Hand. Off: always by hand.");
 			UI::SeparatorText(L("The potions").c_str());
 			Changed(UI::SliderFloat(L("Master bonus").c_str(), &v.maxBonus, 0.0f, 100.0f, "+%.0f%%"));
+			Changed(UI::SliderFloat(L("Experience bonus").c_str(), &v.xpBonus, 0.0f, 100.0f, "+%.0f%%"));
+			Hint("How much more Alchemy experience a potion brewed by hand earns than the game's own.");
 			Hint("What a Master potion adds to the game's: strength, duration, price. Apprentice, Adept and Expert are steps of it.");
 			Changed(UI::SliderFloat(L("Failed penalty").c_str(), &v.failedPenalty, 0.0f, 50.0f, "-%.0f%%"));
 			Hint("What a Failed potion loses against the game's. 0: as strong as the game's own.");

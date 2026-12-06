@@ -71,6 +71,7 @@ namespace Config
 		put("General", "Enabled", v.enabled ? "1" : "0");
 		put("General", "Ask", v.ask ? "1" : "0");
 		put("Potions", "MaxBonus", fmt::format("{:.0f}", v.maxBonus));
+		put("Potions", "XpBonus", fmt::format("{:.0f}", v.xpBonus));
 		put("Potions", "FailedPenalty", fmt::format("{:.0f}", v.failedPenalty));
 		put("Lab", "TiltDegrees", f(v.tiltDeg));
 		put("Lab", "Zoom", f(v.zoom));
@@ -99,6 +100,7 @@ namespace Config
 		v.enabled = Bool("General", "Enabled", v.enabled);
 		v.ask = Bool("General", "Ask", v.ask);
 		v.maxBonus = std::clamp(Float("Potions", "MaxBonus", v.maxBonus), 0.0f, 200.0f);
+		v.xpBonus = std::clamp(Float("Potions", "XpBonus", v.xpBonus), 0.0f, 200.0f);
 		v.failedPenalty = std::clamp(Float("Potions", "FailedPenalty", v.failedPenalty), 0.0f, 90.0f);
 		{
 			static constexpr const char* kRanks[] = { "Failed", "Apprentice", "Adept", "Expert", "Master" };
