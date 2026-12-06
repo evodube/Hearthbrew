@@ -115,6 +115,9 @@ namespace
 			Render3D::Prewarm();  // (the lab's shaders, compiled in the background)
 			SteamOverlay::Init();
 			Brew::OnDataLoaded();
+			if (!Overlay::InstallInputSink()) {
+				spdlog::warn("Input events not reachable yet: trying again when a game starts");
+			}
 			if (SafeInstallPresentHook()) {
 				spdlog::info("Present hook installed");
 			} else {
@@ -123,14 +126,8 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
 		case SKSE::MessagingInterface::kNewGame:
-			{
-				static bool s_input = false;
-				if (!s_input) {
-					s_input = true;
-					if (!Overlay::InstallInputSink()) {
-						spdlog::error("Could not register for input events");
-					}
-				}
+			if (!Overlay::InstallInputSink()) {
+				spdlog::error("Could not register for input events");
 			}
 			Brew::OnGameLoaded();
 			break;

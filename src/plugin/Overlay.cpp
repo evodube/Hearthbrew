@@ -590,10 +590,21 @@ namespace Overlay
 		// The hook (on the game's own input call) reads the input and keeps it from the game while the lab is open.
 		// The event sink is always there too: if the hook's call turns out to be something else in this game version,
 		// the sink reads the input instead, so the lab still works.
-		if (SafeInstallDispatchHook()) {
-			spdlog::info("Input hook installed: the game and other mods get no input while the lab is open");
-		} else {
-			spdlog::warn("Input hook not installed: reading input through an event sink");
+		// Safe to call more than once (data loaded, a save loaded, a new game, the lab opening): the hook goes in once
+		// and the sink is added once. Not waiting for a save: a game entered from the main menu's console (coc) sends
+		// neither a save-loaded nor a new-game message, and the lab would open with no input at all.
+		static bool s_hookTried = false;
+		static bool s_sinkAdded = false;
+		if (!s_hookTried) {
+			s_hookTried = true;
+			if (SafeInstallDispatchHook()) {
+				spdlog::info("Input hook installed: the game and other mods get no input while the lab is open");
+			} else {
+				spdlog::warn("Input hook not installed: reading input through an event sink");
+			}
+		}
+		if (s_sinkAdded) {
+			return true;
 		}
 		static InputSink sink;
 		auto*            mgr = RE::BSInputDeviceManager::GetSingleton();
@@ -601,6 +612,7 @@ namespace Overlay
 			return false;
 		}
 		mgr->AddEventSink<RE::InputEvent*>(&sink);
+		s_sinkAdded = true;
 		return true;
 	}
 

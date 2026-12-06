@@ -1410,6 +1410,10 @@ namespace Brew
 				spdlog::warn("Brewed {}, but its ingredients weren't seen: the game's own is kept", b.name);
 				return;
 			}
+			if (!Overlay::InstallInputSink()) {  // (normally in since the game data loaded: this is the last chance)
+				spdlog::error("No input for the lab: the game's own {} is kept", b.name);
+				return;
+			}
 			g_brew = std::move(b);
 			g_ings.clear();
 			std::vector<double> hard;
