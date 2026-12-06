@@ -1,6 +1,6 @@
 {
   "name": "hearthbrew",
-  "version-string": "0.1.33",
+  "version-string": "0.1.34",
   "builtin-baseline": "ee12231b20c95013c6638d845d04c91559a1d1ff",
   "dependencies": [
     "directxmath",
