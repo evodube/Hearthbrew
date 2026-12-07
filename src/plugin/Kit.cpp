@@ -1,6 +1,8 @@
 // Hearthbrew - brew potions by hand in Skyrim Special Edition.
 // Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
 #include "Kit.h"
+#include "Config.h"
+#include "Ini.h"
 
 #include <filesystem>
 #include <set>
@@ -9,7 +11,6 @@ namespace Kit
 {
 	namespace
 	{
-		constexpr const char* kIni = "Data\\SKSE\\Plugins\\Hearthbrew.ini";
 		constexpr const char* kNames[] = { "Table", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial", "Knife", "Board" };
 		constexpr const char* kOurs[] = { "Worktop", "Mortar", "Pestle", "Dish", "Burner", "Flask", "Slop", "Vial", "Knife", "Board" };
 
@@ -182,9 +183,7 @@ namespace Kit
 
 		std::string Ini(const char* a_key)
 		{
-			char buf[512]{};
-			::GetPrivateProfileStringA("Meshes", a_key, "", buf, sizeof(buf), kIni);
-			std::string s = buf;
+			std::string s = Config::IniFile().Get("Meshes", a_key, "");
 			if (const auto c = s.find_first_of(";#"); c != std::string::npos) {
 				s.resize(c);
 			}
@@ -256,9 +255,7 @@ namespace Kit
 				out.push_back(a_p);
 			}
 		};
-		char buf[512]{};
-		::GetPrivateProfileStringA("Ingredients", a_name.c_str(), "", buf, sizeof(buf), kIni);
-		put(buf);
+		put(Config::IniFile().Get("Ingredients", a_name, ""));
 		put(a_own);
 		// others carrying its name: its own kind first (an ingredient's or an item's mesh), then statics, then the plant
 		const auto key = Squeeze(a_name);
@@ -277,7 +274,7 @@ namespace Kit
 
 	void KeepIngredientMesh(const std::string& a_name, const std::string& a_path)
 	{
-		::WritePrivateProfileStringA("Ingredients", a_name.c_str(), a_path.c_str(), kIni);
+		Config::IniFile().Set("Ingredients", a_name, a_path);
 		spdlog::info("Lab: the {} is drawn from {} (kept in [Ingredients])", a_name, a_path);
 	}
 
@@ -285,14 +282,16 @@ namespace Kit
 	{
 		// picks kept by an older Hearthbrew that it now makes differently (the flask is ours, the slop a bowl): let go
 		// once, so they're found again
-		if (const int v = ::GetPrivateProfileIntA("Meshes", "Version", 0, kIni); v < 9) {
-			for (const char* k : { "Flask", "Slop", "Vial", "Mortar", "Pestle", "Burner", "Board" }) {
-				const std::string_view key = k;
-				if (v < 2 || (v < 3 && key == "Vial") || (v < 4 && (key == "Mortar" || key == "Pestle")) || key == "Burner" || key == "Board") {
-					::WritePrivateProfileStringA("Meshes", k, nullptr, kIni);
+		if (const int v = Config::IniFile().GetInt("Meshes", "Version", 0); v < 9) {
+			Config::IniFile().Change([v](::Ini::File::Edit& a_e) {
+				for (const char* k : { "Flask", "Slop", "Vial", "Mortar", "Pestle", "Burner", "Board" }) {
+					const std::string_view key = k;
+					if (v < 2 || (v < 3 && key == "Vial") || (v < 4 && (key == "Mortar" || key == "Pestle")) || key == "Burner" || key == "Board") {
+						a_e.Remove("Meshes", k);
+					}
 				}
-			}
-			::WritePrivateProfileStringA("Meshes", "Version", "9", kIni);
+				a_e.Set("Meshes", "Version", "9");
+			});
 		}
 		const auto forms = Gather();
 		g_all.clear();
@@ -379,7 +378,7 @@ namespace Kit
 			}
 			// kept: once found, a thing stays the same from one game to the next (until it's changed in the INI)
 			if (set.empty()) {
-				::WritePrivateProfileStringA("Meshes", key.c_str(), m.vanilla ? m.path.c_str() : "ours", kIni);
+				Config::IniFile().Set("Meshes", key, m.vanilla ? m.path : std::string("ours"));
 			}
 			spdlog::info("Lab: {:<7} {} {}{}", key, m.vanilla ? "the game's" : "ours      ", m.path,
 				best && m.vanilla && m.path == best->shown ? fmt::format(" ({}, \"{}\", from {})", TypeName(best->type), best->name, best->plugin) : "");

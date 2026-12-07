@@ -7,8 +7,16 @@
 #include <string>
 
 // Data\SKSE\Plugins\Hearthbrew.ini
+namespace Ini
+{
+	class File;
+}
+
 namespace Config
 {
+	// Hearthbrew.ini itself, read and written as a file (see Ini.h): the settings and the mesh picks all go through it
+	Ini::File& IniFile();
+
 	// the sounds that can be turned up or down one by one: their names (a file's name without its take number) and
 	// what the settings page calls them
 	inline constexpr const char* kSoundNames[] = { "grind", "pour", "clink", "drip", "knob", "cork", "plop", "egg", "squish", "loop_flame", "loop_simmer",
