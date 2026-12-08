@@ -47,7 +47,10 @@ namespace Menu
 			Changed(UI::SliderFloat(L("Zoom").c_str(), &v.zoom, 0.6f, 1.6f, "%.2f"));
 			UI::SeparatorText(L("Controls and sound").c_str());
 			Changed(UI::SliderFloat(L("Mouse speed").c_str(), &v.mouseSpeed, 0.2f, 3.0f, "%.2f"));
-			Changed(UI::SliderFloat(L("Interface size").c_str(), &v.uiScale, 0.6f, 1.6f, "%.2f"));
+			Changed(UI::SliderFloat(L("Interface size").c_str(), &v.uiScale, 0.5f, 2.0f, "%.2f"));
+			Hint("Everything on screen in the lab: the cards, buttons, gauges and text together.");
+			Changed(UI::SliderFloat(L("Text size").c_str(), &v.fontScale, 0.7f, 1.5f, "%.2f"));
+			Hint("The text alone, bigger or smaller than the rest of the interface.");
 			Changed(UI::Checkbox(L("Sound").c_str(), &v.sound));
 			Changed(UI::SliderFloat(L("Lab sounds").c_str(), &v.volume, 0.0f, 2.0f, "%.2f"));
 			Changed(UI::SliderFloat(L("Flame and simmer").c_str(), &v.ambience, 0.0f, 2.0f, "%.2f"));

@@ -44,6 +44,7 @@ namespace Config
 		// Play
 		float mouseSpeed = 1.0f;
 		float uiScale = 1.0f;
+		float fontScale = 1.0f;  // the text on its own, on top of the interface size
 		bool  sound = true;         // all of the lab's sounds
 		float volume = 0.5f;        // the lab: the pestle, the pouring, the drops
 		float ambience = 0.16f;      // the loops: the flame, the simmer, the boil

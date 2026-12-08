@@ -837,9 +837,11 @@ namespace Overlay
 
 		// the interface size changed in the settings: rebuild the fonts at the new size (once it's held still a moment)
 		{
-			static float s_applied = Config::Get().uiScale, s_seen = s_applied;
+			// (the interface size and the text size, together: either changing rebuilds the fonts)
+			auto         sizes = [] { return Config::Get().uiScale * 1000.0f + Config::Get().fontScale; };
+			static float s_applied = sizes(), s_seen = s_applied;
 			static auto  s_seenAt = std::chrono::steady_clock::now();
-			const float  want = Config::Get().uiScale;
+			const float  want = sizes();
 			if (want != s_seen) {
 				s_seen = want;
 				s_seenAt = now;
@@ -849,7 +851,7 @@ namespace Overlay
 				io.Fonts->Clear();
 				Brew::SetupUi(g_screenH.load());
 				ImGui_ImplDX11_InvalidateDeviceObjects();
-				spdlog::info("Interface size {:.2f}: fonts rebuilt", want);
+				spdlog::info("Interface size {:.2f}, text size {:.2f}: fonts rebuilt", Config::Get().uiScale, Config::Get().fontScale);
 			}
 		}
 		ImGui_ImplDX11_NewFrame();

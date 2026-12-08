@@ -82,6 +82,7 @@ namespace Config
 		put("Lab", "Zoom", f(v.zoom));
 		put("Play", "MouseSpeed", f(v.mouseSpeed));
 		put("Play", "UiScale", f(v.uiScale));
+		put("Play", "TextScale", f(v.fontScale));
 		put("Play", "Sound", v.sound ? "1" : "0");
 		put("Play", "Volume", f(v.volume));
 		put("Play", "Ambience", f(v.ambience));
@@ -136,6 +137,7 @@ namespace Config
 		v.zoom = std::clamp(Float("Lab", "Zoom", v.zoom), 0.5f, 2.0f);
 		v.mouseSpeed = std::clamp(Float("Play", "MouseSpeed", v.mouseSpeed), 0.1f, 5.0f);
 		v.uiScale = std::clamp(Float("Play", "UiScale", v.uiScale), 0.5f, 2.0f);
+		v.fontScale = std::clamp(Float("Play", "TextScale", v.fontScale), 0.7f, 1.5f);
 		v.sound = Bool("Play", "Sound", v.sound);
 		v.volume = std::clamp(Float("Play", "Volume", v.volume), 0.0f, 2.0f);
 		v.ambience = std::clamp(Float("Play", "Ambience", v.ambience), 0.0f, 2.0f);

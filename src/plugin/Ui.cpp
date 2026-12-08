@@ -40,6 +40,7 @@ namespace Ui
 	void Setup(float a_screenH)
 	{
 		g_ui = (std::max)(0.6f, a_screenH / 1080.0f) * Config::Get().uiScale;
+		const float textScale = Config::Get().fontScale;  // (the text alone bigger or smaller than the interface)
 		auto& io = ImGui::GetIO();
 		char  windir[MAX_PATH]{};
 		::GetWindowsDirectoryA(windir, MAX_PATH);
@@ -149,7 +150,7 @@ namespace Ui
 			ImFontConfig fc;
 			fc.OversampleH = 2;
 			fc.OversampleV = 1;
-			ImFont* font = io.Fonts->AddFontFromFileTTF(p.c_str(), a_size * g_ui, &fc, a_ranges);
+			ImFont* font = io.Fonts->AddFontFromFileTTF(p.c_str(), a_size * g_ui * textScale, &fc, a_ranges);
 			if (font && mergeCap >= 0.0f) {
 				for (size_t i = 0; i < fallbacks.size(); ++i) {
 					for (const char* file : fallbacks[i].files) {
@@ -162,10 +163,10 @@ namespace Ui
 						mc.OversampleH = 1;
 						mc.OversampleV = 1;
 						mc.PixelSnapH = true;
-						if (mergeCap > 0.0f && a_size * g_ui > mergeCap) {
-							mc.RasterizerDensity = mergeCap / (a_size * g_ui);
+						if (mergeCap > 0.0f && a_size * g_ui * textScale > mergeCap) {
+							mc.RasterizerDensity = mergeCap / (a_size * g_ui * textScale);
 						}
-						if (io.Fonts->AddFontFromFileTTF(fp.c_str(), a_size * g_ui, &mc, s_ranges[i].Data)) {
+						if (io.Fonts->AddFontFromFileTTF(fp.c_str(), a_size * g_ui * textScale, &mc, s_ranges[i].Data)) {
 							++merged;
 						}
 						break;
