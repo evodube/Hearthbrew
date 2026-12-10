@@ -45,6 +45,8 @@ namespace Config
 		float mouseSpeed = 1.0f;
 		float uiScale = 1.0f;
 		float fontScale = 1.0f;  // the text on its own, on top of the interface size
+		float renderScale = 1.0f;  // the lab drawn at this share of the screen's size (0.5 - 1): less is faster
+		int   antialias = 4;       // smoothing of the lab's edges: 4, 2 or 1 (off): less is faster
 		bool  sound = true;         // all of the lab's sounds
 		float volume = 0.5f;        // the lab: the pestle, the pouring, the drops
 		float ambience = 0.16f;      // the loops: the flame, the simmer, the boil

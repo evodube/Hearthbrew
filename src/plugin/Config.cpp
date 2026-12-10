@@ -83,6 +83,8 @@ namespace Config
 		put("Play", "MouseSpeed", f(v.mouseSpeed));
 		put("Play", "UiScale", f(v.uiScale));
 		put("Play", "TextScale", f(v.fontScale));
+		put("Play", "RenderScale", f(v.renderScale));
+		put("Play", "Antialias", std::to_string(v.antialias));
 		put("Play", "Sound", v.sound ? "1" : "0");
 		put("Play", "Volume", f(v.volume));
 		put("Play", "Ambience", f(v.ambience));
@@ -138,6 +140,11 @@ namespace Config
 		v.mouseSpeed = std::clamp(Float("Play", "MouseSpeed", v.mouseSpeed), 0.1f, 5.0f);
 		v.uiScale = std::clamp(Float("Play", "UiScale", v.uiScale), 0.5f, 2.0f);
 		v.fontScale = std::clamp(Float("Play", "TextScale", v.fontScale), 0.7f, 1.5f);
+		v.renderScale = std::clamp(Float("Play", "RenderScale", v.renderScale), 0.5f, 1.0f);
+		{
+			const int aa = static_cast<int>(Float("Play", "Antialias", static_cast<float>(v.antialias)));
+			v.antialias = aa >= 4 ? 4 : aa >= 2 ? 2 : 1;
+		}
 		v.sound = Bool("Play", "Sound", v.sound);
 		v.volume = std::clamp(Float("Play", "Volume", v.volume), 0.0f, 2.0f);
 		v.ambience = std::clamp(Float("Play", "Ambience", v.ambience), 0.0f, 2.0f);

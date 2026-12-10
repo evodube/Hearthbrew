@@ -1,6 +1,7 @@
 // Hearthbrew - brew potions by hand in Skyrim Special Edition.
 // Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
 #include "Render3D.h"
+#include "Config.h"
 #include <unordered_map>
 #include <atomic>
 #include <chrono>
@@ -903,7 +904,10 @@ float4 PSComposite(FSOut i) : SV_Target
 		std::unordered_map<std::uint64_t, ID3D11InputLayout*> g_layouts;
 
 		// size-dependent targets
-		UINT                      g_w = 0, g_h = 0, g_msaa = 1;
+		UINT                      g_w = 0, g_h = 0, g_msaa = 1;  // the lab's own size (the screen's, or less: Render scale)
+		UINT                      g_bw = 0, g_bh = 0;           // the screen's
+		float                     g_madeScale = 0.0f;           // (the settings the targets were made with)
+		int                       g_madeAa = -1;
 		DXGI_FORMAT               g_backFmt = DXGI_FORMAT_UNKNOWN;
 		ID3D11Texture2D*          g_color = nullptr;  // MSAA, linear HDR, premultiplied
 		ID3D11RenderTargetView*   g_colorRTV = nullptr;
@@ -1173,6 +1177,7 @@ float4 PSComposite(FSOut i) : SV_Target
 				Release(g_q[k]);
 			}
 			g_w = g_h = 0;
+			g_bw = g_bh = 0;
 		}
 
 		DXGI_FORMAT Typed(DXGI_FORMAT f)
@@ -1193,16 +1198,24 @@ float4 PSComposite(FSOut i) : SV_Target
 
 		bool Targets(const D3D11_TEXTURE2D_DESC& a_back)
 		{
-			if (g_w == a_back.Width && g_h == a_back.Height && g_backFmt == a_back.Format && g_color) {
+			// the quality settings: the lab drawn at a share of the screen's size (and stretched onto it), and its
+			// edges smoothed 4, 2 or no times over
+			const float scale = std::clamp(Config::Get().renderScale, 0.5f, 1.0f);
+			const int   aa = Config::Get().antialias;
+			if (g_bw == a_back.Width && g_bh == a_back.Height && g_backFmt == a_back.Format && g_color && scale == g_madeScale && aa == g_madeAa) {
 				return true;
 			}
 			FreeTargets();
-			g_w = a_back.Width;
-			g_h = a_back.Height;
+			g_madeScale = scale;
+			g_madeAa = aa;
+			g_bw = a_back.Width;
+			g_bh = a_back.Height;
+			g_w = (std::max)(1u, static_cast<UINT>(std::lround(a_back.Width * scale)));
+			g_h = (std::max)(1u, static_cast<UINT>(std::lround(a_back.Height * scale)));
 			g_backFmt = a_back.Format;
 			UINT q = 0;
-			g_msaa = 4;
-			if (FAILED(g_dev->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, 4, &q)) || q == 0) {
+			g_msaa = aa >= 4 ? 4 : aa >= 2 ? 2 : 1;
+			if (g_msaa > 1 && (FAILED(g_dev->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, g_msaa, &q)) || q == 0)) {
 				g_msaa = 1;
 			}
 			D3D11_TEXTURE2D_DESC td{};
@@ -1233,8 +1246,8 @@ float4 PSComposite(FSOut i) : SV_Target
 			sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 			sv.Texture2D.MipLevels = 1;
 			ok = ok && SUCCEEDED(g_dev->CreateTexture2D(&bd, nullptr, &g_bg)) && SUCCEEDED(g_dev->CreateShaderResourceView(g_bg, &sv, &g_bgSRV));
-			td.Width = (std::max)(1u, g_w / 4);
-			td.Height = (std::max)(1u, g_h / 4);
+			td.Width = (std::max)(1u, g_bw / 4);
+			td.Height = (std::max)(1u, g_bh / 4);
 			td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 			for (int k = 0; k < 2; ++k) {
@@ -1246,7 +1259,7 @@ float4 PSComposite(FSOut i) : SV_Target
 				FreeTargets();
 				return false;
 			}
-			spdlog::info("Lab renderer: {}x{}, {}x MSAA, back buffer format {}", g_w, g_h, g_msaa, static_cast<int>(a_back.Format));
+			spdlog::info("Lab renderer: {}x{} (on a {}x{} screen), {}x MSAA, back buffer format {}", g_w, g_h, g_bw, g_bh, g_msaa, static_cast<int>(a_back.Format));
 			return true;
 		}
 
@@ -1861,8 +1874,8 @@ float4 PSComposite(FSOut i) : SV_Target
 			c->ClearRenderTargetView(backRTV, veil);
 		} else if (g_frame.blur > 0.001f && bdsc.SampleDesc.Count == 1) {
 			c->CopyResource(g_bg, back);
-			const UINT  qw = (std::max)(1u, g_w / 4), qh = (std::max)(1u, g_h / 4);
-			const float down[4] = { 1.0f / g_w, 1.0f / g_h, 0, 0 };
+			const UINT  qw = (std::max)(1u, g_bw / 4), qh = (std::max)(1u, g_bh / 4);
+			const float down[4] = { 1.0f / g_bw, 1.0f / g_bh, 0, 0 };
 			FullScreen(c, g_qRTV[0], qw, qh, g_psDown, g_bgSRV, down, g_bsOpaque);
 			for (int k = 0; k < 2; ++k) {
 				const float h[4] = { 1.0f / qw, 1.0f / qh, 0, 0 }, v[4] = { 1.0f / qw, 1.0f / qh, 0, 1 };
@@ -1870,7 +1883,7 @@ float4 PSComposite(FSOut i) : SV_Target
 				FullScreen(c, g_qRTV[0], qw, qh, g_psBlur, g_qSRV[1], v, g_bsOpaque);
 			}
 			const float b[4] = { 0, 0, g_frame.blur, 0 };
-			FullScreen(c, backRTV, g_w, g_h, g_psBack, g_qSRV[0], b, g_bsAlpha);
+			FullScreen(c, backRTV, g_bw, g_bh, g_psBack, g_qSRV[0], b, g_bsAlpha);
 		}
 
 		// 2. the frame's constants: our camera, the key light's shadow camera, the lights
@@ -2118,7 +2131,7 @@ float4 PSComposite(FSOut i) : SV_Target
 			c->RSSetState(g_rsNoCull);
 			c->OMSetDepthStencilState(g_dsOff, 0);
 			const float p[4] = { 0, 0, g_frame.reveal, g_frame.exposure };
-			FullScreen(c, backRTV, g_w, g_h, g_psComposite, g_resolvedSRV, p, g_bsPremul);
+			FullScreen(c, backRTV, g_bw, g_bh, g_psComposite, g_resolvedSRV, p, g_bsPremul);
 		}
 
 		saved.Put(c);

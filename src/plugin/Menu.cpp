@@ -45,6 +45,23 @@ namespace Menu
 			Changed(UI::SliderFloat(L("Tilt").c_str(), &v.tiltDeg, 25.0f, 80.0f, Tr("%.0f degrees").c_str()));
 			Hint("How far you look down on the bench.");
 			Changed(UI::SliderFloat(L("Zoom").c_str(), &v.zoom, 0.6f, 1.6f, "%.2f"));
+			UI::SeparatorText(L("Performance").c_str());
+			Changed(UI::SliderFloat(L("Render scale").c_str(), &v.renderScale, 0.5f, 1.0f, "%.2f"));
+			Hint("The lab drawn at this share of your screen's resolution, then stretched to fit. Lower is faster (0.75 at 4K is hard to tell apart); the interface stays sharp.");
+			{
+				const char* aaNames[] = { N_("Off"), "2x", "4x" };
+				int         idx = v.antialias >= 4 ? 2 : v.antialias >= 2 ? 1 : 0;
+				if (UI::BeginCombo(L("Edge smoothing").c_str(), Tr(aaNames[idx]).c_str())) {
+					for (int i = 0; i < 3; ++i) {
+						if (UI::Selectable(Tr(aaNames[i]).c_str(), i == idx)) {
+							v.antialias = i == 2 ? 4 : i == 1 ? 2 : 1;
+							Changed(true);
+						}
+					}
+					UI::EndCombo();
+				}
+				Hint("Smooths the edges of the lab's things (MSAA). Lower is faster.");
+			}
 			UI::SeparatorText(L("Controls and sound").c_str());
 			Changed(UI::SliderFloat(L("Mouse speed").c_str(), &v.mouseSpeed, 0.2f, 3.0f, "%.2f"));
 			Changed(UI::SliderFloat(L("Interface size").c_str(), &v.uiScale, 0.5f, 2.0f, "%.2f"));
