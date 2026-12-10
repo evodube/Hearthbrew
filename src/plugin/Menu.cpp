@@ -46,6 +46,8 @@ namespace Menu
 			Hint("How far you look down on the bench.");
 			Changed(UI::SliderFloat(L("Zoom").c_str(), &v.zoom, 0.6f, 1.6f, "%.2f"));
 			UI::SeparatorText(L("Performance").c_str());
+			Changed(UI::Checkbox(L("Freeze the world behind the lab").c_str(), &v.freezeWorld));
+			Hint("The game is paused while you brew, but still redraws the world behind the lab every frame. On: it's drawn once, as a still picture, and the graphics card is left to the lab. Takes effect the next time the lab opens.");
 			Changed(UI::SliderFloat(L("Render scale").c_str(), &v.renderScale, 0.5f, 1.0f, "%.2f"));
 			Hint("The lab drawn at this share of your screen's resolution, then stretched to fit. Lower is faster (0.75 at 4K is hard to tell apart); the interface stays sharp.");
 			{

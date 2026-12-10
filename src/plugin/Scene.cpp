@@ -783,6 +783,11 @@ namespace Scene
 				using Flag = RE::UI_MENU_FLAGS;
 				auto* m = new LabMenu();
 				m->menuFlags.set(Flag::kPausesGame, Flag::kDisablePauseMenu, Flag::kUsesMenuContext, Flag::kCustomRendering, Flag::kRequiresUpdate);
+				if (Config::Get().freezeWorld) {
+					// the world behind drawn once, as a still, and not again while the lab is open (it's paused and
+					// covered anyway): the graphics card is left to the lab. The lab itself kept out of that still.
+					m->menuFlags.set(Flag::kFreezeFrameBackground, Flag::kSkipRenderDuringFreezeFrameScreenshot);
+				}
 				m->depthPriority = 12;  // over the crafting menu we sit on
 				return m;
 			}

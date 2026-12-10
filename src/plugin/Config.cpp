@@ -85,6 +85,7 @@ namespace Config
 		put("Play", "TextScale", f(v.fontScale));
 		put("Play", "RenderScale", f(v.renderScale));
 		put("Play", "Antialias", std::to_string(v.antialias));
+		put("Play", "FreezeWorld", v.freezeWorld ? "1" : "0");
 		put("Play", "Sound", v.sound ? "1" : "0");
 		put("Play", "Volume", f(v.volume));
 		put("Play", "Ambience", f(v.ambience));
@@ -145,6 +146,7 @@ namespace Config
 			const int aa = static_cast<int>(Float("Play", "Antialias", static_cast<float>(v.antialias)));
 			v.antialias = aa >= 4 ? 4 : aa >= 2 ? 2 : 1;
 		}
+		v.freezeWorld = Float("Play", "FreezeWorld", v.freezeWorld ? 1.0f : 0.0f) != 0.0f;
 		v.sound = Bool("Play", "Sound", v.sound);
 		v.volume = std::clamp(Float("Play", "Volume", v.volume), 0.0f, 2.0f);
 		v.ambience = std::clamp(Float("Play", "Ambience", v.ambience), 0.0f, 2.0f);
