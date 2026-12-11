@@ -146,6 +146,17 @@ namespace Potions
 				n.rfind("jar", 0) == 0) {
 				return nullptr;
 			}
+			// an empty bottle that a mod takes for each potion (Alchemy Requires Bottles and the like): a misc item
+			// shaped like a potion or a bottle is the vessel, not a part of the brew, whatever it's called in the
+			// game's language
+			if (a_form->Is(RE::FormType::Misc)) {
+				if (auto* model = a_form->As<RE::TESModel>(); model && model->GetModel()) {
+					const auto m = Lower(model->GetModel());
+					if (Has(m, { "potion", "poison", "bottle", "vial", "flask", "philter", "draught" })) {
+						return nullptr;
+					}
+				}
+			}
 			return bound;
 		}
 
