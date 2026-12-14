@@ -38,6 +38,8 @@ namespace Menu
 			Changed(UI::SliderFloat(L("Master bonus").c_str(), &v.maxBonus, 0.0f, 100.0f, "+%.0f%%"));
 			Changed(UI::SliderFloat(L("Experience bonus").c_str(), &v.xpBonus, 0.0f, 100.0f, "+%.0f%%"));
 			Hint("How much more Alchemy experience a potion brewed by hand earns than the game's own.");
+			Changed(UI::SliderFloat(L("Level experience").c_str(), &v.levelXp, 0.0f, 50.0f, "%.0f"));
+			Hint("Character level experience for each Master potion brewed by hand (Expert three quarters, Adept half, Apprentice a quarter, Failed none). A skill going up a level gives as much as its new level.");
 			Hint("What a Master potion adds to the game's: strength, duration, price. Apprentice, Adept and Expert are steps of it.");
 			Changed(UI::SliderFloat(L("Failed penalty").c_str(), &v.failedPenalty, 0.0f, 50.0f, "-%.0f%%"));
 			Hint("What a Failed potion loses against the game's. 0: as strong as the game's own.");

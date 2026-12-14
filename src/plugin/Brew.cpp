@@ -1543,6 +1543,8 @@ namespace Brew
 			{
 				const double share = cfg.xpBonus / 100.0;
 				Potions::AwardXp(g_brew, share + (g_batch - 1) * (1.0 + share));
+				// and the character's level: by how well it went, for each potion
+				Potions::AwardLevelXp(cfg.levelXp * static_cast<float>(static_cast<int>(g_result.rank)) / 4.0f * static_cast<float>(g_batch));
 			}
 			g_unranked = g_given == g_brew.potion;
 			g_phase = Phase::Result;

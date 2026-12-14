@@ -65,6 +65,8 @@ namespace Potions
 	void GiveExtraPlain(const Brew& a_brew, int a_extra);  // (Quick Brew: more of the game's own)
 	// Alchemy experience, as a share of what the game gives for brewing this potion once
 	void AwardXp(const Brew& a_brew, double a_share);
+	// character level experience, straight to the level (as a skill going up gives it)
+	void AwardLevelXp(float a_points);
 
 	double Hardness(const std::string& a_name);
 	double Hardness(const std::string& a_name, bool& a_known);  // known: its name said (else middling)

@@ -1028,6 +1028,22 @@ namespace Potions
 		}
 	}
 
+	void AwardLevelXp(float a_points)
+	{
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		auto* skills = pc ? pc->GetInfoRuntimeData().skills : nullptr;
+		if (!skills || !skills->data || a_points <= 0.0f) {
+			return;
+		}
+		auto&      d = *skills->data;
+		const bool could = d.xp >= d.levelThreshold;
+		d.xp += a_points;
+		spdlog::info("Level experience: +{:.1f} ({:.0f} of {:.0f})", a_points, d.xp, d.levelThreshold);
+		if (!could && d.xp >= d.levelThreshold) {
+			RE::SendHUDMessage::ShowHUDMessage(Tr("You can level up.").c_str());
+		}
+	}
+
 	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name, int a_count)
 	{
 		a_count = std::clamp(a_count, 1, kMaxBatch);
