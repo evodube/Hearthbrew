@@ -68,6 +68,11 @@ namespace Potions
 	// character level experience, straight to the level (as a skill going up gives it)
 	void AwardLevelXp(float a_points);
 
+	// The bottle a brewed potion goes in: the one the game's (or a potion mod's) own potion of the same kind (its
+	// strongest effect, potion or poison) comes in, the simplest of them; else the brewed one's own. A brewed potion
+	// takes a generic bottle from the game, where bottle mods give each kind of potion its own.
+	std::string BottleFor(const RE::AlchemyItem* a_potion);
+
 	double Hardness(const std::string& a_name);
 	double Hardness(const std::string& a_name, bool& a_known);  // known: its name said (else middling)
 	bool   EspLoaded();  // Hearthbrew.esp is in the load order (its empty potions are the ranked ones)

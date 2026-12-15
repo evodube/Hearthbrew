@@ -1028,6 +1028,53 @@ namespace Potions
 		}
 	}
 
+	std::string BottleFor(const RE::AlchemyItem* a_potion)
+	{
+		if (!a_potion) {
+			return {};
+		}
+		const std::string own = a_potion->GetModel() ? a_potion->GetModel() : "";
+		// (each effect's kind of potion, and poison: the bottle of the cheapest potion made with it as its strongest)
+		static std::unordered_map<std::uint64_t, std::pair<std::string, int>> s_byEffect;
+		static bool                                                         s_built = false;
+		auto key = [](const RE::EffectSetting* a_e, bool a_poison) { return (static_cast<std::uint64_t>(a_e->GetFormID()) << 1) | (a_poison ? 1u : 0u); };
+		if (!s_built) {
+			s_built = true;
+			if (auto* dh = RE::TESDataHandler::GetSingleton()) {
+				for (auto* p : dh->GetFormArray<RE::AlchemyItem>()) {
+					if (!p || p->IsDynamicForm() || p->IsFood() || !p->GetModel() || !*p->GetModel() || !p->GetPlayable()) {
+						continue;
+					}
+					const char* nm = p->GetName();
+					if (!nm || !*nm) {
+						continue;
+					}
+					if (auto* file = p->GetFile(0); file && _stricmp(file->GetFilename().data(), "Hearthbrew.esp") == 0) {
+						continue;  // (our own: brewed ones)
+					}
+					auto* top = const_cast<RE::AlchemyItem*>(p)->GetCostliestEffectItem();
+					if (!top || !top->baseEffect) {
+						continue;
+					}
+					const int  value = p->GetGoldValue();
+					const auto k = key(top->baseEffect, p->IsPoison());
+					auto       it = s_byEffect.find(k);
+					if (it == s_byEffect.end() || (value > 0 && value < it->second.second)) {
+						s_byEffect[k] = { p->GetModel(), value > 0 ? value : 1 << 30 };
+					}
+				}
+			}
+			spdlog::info("Bottles: {} kinds of potion and poison with their own", s_byEffect.size());
+		}
+		auto* top = const_cast<RE::AlchemyItem*>(a_potion)->GetCostliestEffectItem();
+		if (top && top->baseEffect) {
+			if (auto it = s_byEffect.find(key(top->baseEffect, a_potion->IsPoison())); it != s_byEffect.end() && !it->second.first.empty()) {
+				return it->second.first;
+			}
+		}
+		return own;
+	}
+
 	void AwardLevelXp(float a_points)
 	{
 		auto* pc = RE::PlayerCharacter::GetSingleton();
@@ -1063,7 +1110,7 @@ namespace Potions
 		want.rank = static_cast<std::uint8_t>(rank);
 		want.poison = plain->IsPoison();
 		want.base = a_brew.name;
-		want.model = plain->GetModel() ? plain->GetModel() : "";
+		want.model = BottleFor(plain);
 		want.weight = plain->weight;
 		want.value = (std::max)(1, static_cast<int>(std::lround(plain->GetGoldValue() * k)));
 		want.flags = plain->data.flags.underlying();

@@ -901,8 +901,7 @@ namespace Brew
 			P.potCorked = false;
 			P.potState = 0;
 			P.potGlass = P.potFill = -1;
-			auto* m = g_brew.potion ? g_brew.potion->As<RE::TESModel>() : nullptr;
-			P.potModel = m && m->GetModel() ? m->GetModel() : "";
+			P.potModel = Potions::BottleFor(g_brew.potion);  // (the bottle the finished potion will be in)
 			if (P.potModel.empty() || !Config::Get().vialFromPotion) {
 				return;
 			}
