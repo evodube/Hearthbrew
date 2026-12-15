@@ -17,6 +17,7 @@
 #include "Config.h"
 #include "Lang.h"
 #include "Brew.h"
+#include "Potions.h"
 #include "Render3D.h"
 #include "Overlay.h"
 
@@ -130,6 +131,7 @@ namespace
 				spdlog::error("Could not register for input events");
 			}
 			Brew::OnGameLoaded();
+			Potions::DressPack();
 			break;
 		default:
 			break;

@@ -72,6 +72,10 @@ namespace Potions
 	// strongest effect, potion or poison) comes in, the simplest of them; else the brewed one's own. A brewed potion
 	// takes a generic bottle from the game, where bottle mods give each kind of potion its own.
 	std::string BottleFor(const RE::AlchemyItem* a_potion);
+	// The game's own brewed potions (Quick Brew, or Hearthbrew off) put in that bottle too: as they're brewed, and
+	// those in the pack when a game loads (the game gives them back its generic bottle)
+	void Dress(RE::AlchemyItem* a_potion);
+	void DressPack();
 
 	double Hardness(const std::string& a_name);
 	double Hardness(const std::string& a_name, bool& a_known);  // known: its name said (else middling)

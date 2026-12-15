@@ -288,6 +288,7 @@ namespace Potions
 
 		void Brewed(RE::AlchemyItem* a_potion, bool a_inPack)
 		{
+			Dress(a_potion);  // (its kind's bottle, whatever happens next: Quick Brew, or the lab)
 			{
 				std::lock_guard lk(g_mtx);
 				if (a_potion == g_lastTaken && std::chrono::steady_clock::now() - g_lastTakenAt < std::chrono::seconds(2)) {
@@ -1073,6 +1074,36 @@ namespace Potions
 			}
 		}
 		return own;
+	}
+
+	void Dress(RE::AlchemyItem* a_potion)
+	{
+		if (!a_potion || !a_potion->IsDynamicForm() || a_potion->IsFood()) {
+			return;
+		}
+		const auto want = BottleFor(a_potion);
+		const char* now = a_potion->GetModel();
+		if (!want.empty() && (!now || _stricmp(now, want.c_str()) != 0)) {
+			a_potion->SetModel(want.c_str());
+		}
+	}
+
+	void DressPack()
+	{
+		auto* pc = RE::PlayerCharacter::GetSingleton();
+		if (!pc) {
+			return;
+		}
+		int n = 0;
+		for (const auto& [obj, data] : pc->GetInventory()) {
+			if (auto* p = obj ? obj->As<RE::AlchemyItem>() : nullptr; p && p->IsDynamicForm() && !p->IsFood()) {
+				Dress(p);
+				++n;
+			}
+		}
+		if (n) {
+			spdlog::info("Bottles: {} brewed potions in the pack put in their kind's bottle", n);
+		}
 	}
 
 	void AwardLevelXp(float a_points)
