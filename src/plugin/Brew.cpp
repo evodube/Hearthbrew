@@ -3812,7 +3812,7 @@ namespace Brew
 					                     std::string(Tr("Light the taper at the candle and hold it over the coals"));
 				}
 				if (g_brazier.Glow() < 0.5) {
-					return Tr("Let the coals catch (the bellows hurry them), and open the burner's air vent");
+					return Tr("Let the coals catch: work the bellows to hurry them");
 				}
 			}
 			if (anyRack && !anyDish) {
@@ -3845,10 +3845,10 @@ namespace Brew
 				}
 			}
 			if (f.Temp() > hb::Flask::kSimmerHi + 0.03 && !f.HeadOn()) {
-				return Tr("It's boiling: slide the burner's air vent shut a notch or two");
+				return Tr("It's boiling: ease off the bellows and let the coals burn down a little");
 			}
 			if (f.Temp() < hb::Flask::kSimmerLo - 0.04 && !f.HeadOn()) {
-				return g_brazier.Coals() <= 1 ? Tr("It's cooling: the coals are burning down, add more charcoal") : Tr("It's cooling: slide the air vent open a notch");
+				return g_brazier.Coals() <= 1 ? Tr("It's cooling: the coals are burning down, add more charcoal") : Tr("It's cooling: work the bellows or add more charcoal");
 			}
 			if (f.Steeped() < 0.98 && !f.HeadOn()) {
 				return Tr("Keep it at a gentle simmer while it steeps: small bubbles, no boil");
@@ -3857,7 +3857,7 @@ namespace Brew
 				return Tr("Fully steeped. Lift the stopper from the base and seat it in the flask's mouth");
 			}
 			if (!f.Distilling()) {
-				return Tr("Open the air vent (or work the bellows) to turn up the heat");
+				return Tr("Work the bellows or add more charcoal to turn up the heat");
 			}
 			if (f.Done()) {
 				return Tr("The flask is spent. Carry the cork to the vial and seal it");
@@ -4318,7 +4318,7 @@ namespace Brew
 				N_("Eggs, oils, blood, venom and the like need no grinding, nor do dusts and salts: drag them straight onto a dish."),
 				N_("Berries and grapes are juiced: drag them into the green mortar, crush them with its own pestle, and tip the juice into a dish."),
 				N_("Tip it out: drag the mortar by its rim over an empty dish and let go."),
-				N_("Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil."),
+				N_("Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Work the bellows or add more charcoal for more heat (the air comes up through the grate); to cool it, ease off and let the coals burn down. The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil."),
 				N_("Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water."),
 				N_("Steep: keep it at a simmer while its colour deepens."),
 				N_("Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout to catch only the clear drops. Too much flame muddies it."),
