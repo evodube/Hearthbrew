@@ -1742,7 +1742,7 @@ namespace Brew
 			// the cork: picked up, carried to the vial's mouth to stopper it
 			if (NearScreen(CorkAt(), mx, my, 1.0, 22.0f)) {
 				if (!CanStopperNow()) {
-					Toast(Tr("The vial is still empty: collect the clear run first"));
+					Toast(Tr("The vial is still empty: catch the clear drops in it first"));
 					return;
 				}
 				g_hold = Hold::Cork;
@@ -3706,7 +3706,7 @@ namespace Brew
 			}
 			out.push_back({ Tr("Steep at a simmer until the colour deepens"), g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
 			out.push_back({ Tr("Seal the flask with its stopper"), g_flask->HeadOn() });
-			out.push_back({ Tr("Collect the clear middle run in the vial"), g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
+			out.push_back({ Tr("Catch only the clear drops in the vial"), g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
 			out.push_back({ Tr("Cork the vial to finish"), false });
 			return out;
 		}
@@ -3857,7 +3857,7 @@ namespace Brew
 				return Tr("Fully steeped. Lift the stopper from the base and seat it in the flask's mouth");
 			}
 			if (!f.Distilling()) {
-				return Tr("Open the air vent (or work the bellows) to raise the heat and start the run");
+				return Tr("Open the air vent (or work the bellows) to turn up the heat");
 			}
 			if (f.Done()) {
 				return Tr("The flask is spent. Carry the cork to the vial and seal it");
@@ -3870,7 +3870,7 @@ namespace Brew
 				if (f.Temp() > hb::Flask::kScorch) {
 					return Tr("Boiling too hard: the drops are muddied. Turn it down a little");
 				}
-				return g_vialUnder ? Tr("The clear run is filling the vial") : Tr("It's running clear: slide the vial under the spout now");
+				return g_vialUnder ? Tr("Clear drops are filling the vial") : Tr("The drops are clear now: slide the vial under the spout");
 			}
 			return g_vialUnder ? Tr("It's clouding again: pull the vial away and cork it") : Tr("Only the cloudy last drops are left: cork the vial when you're ready");
 		}
@@ -4321,7 +4321,7 @@ namespace Brew
 				N_("Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil."),
 				N_("Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water."),
 				N_("Steep: keep it at a simmer while its colour deepens."),
-				N_("Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear middle run only. Too much flame muddies it."),
+				N_("Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout to catch only the clear drops. Too much flame muddies it."),
 				N_("Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master."),
 			};
 			const float              w = S(600);
