@@ -302,6 +302,37 @@ namespace Brew
 		// the result
 		hb::Result       g_result;
 		RE::AlchemyItem* g_given = nullptr;
+
+		// The game's note for the potion it just brewed ("Potion of Restore Health") would come up before the lab is
+		// even done: held back while the lab is open, and given when the potion really is (Quick Brew, stopped, served)
+		void HoldCraftNote(const std::string& a_name)
+		{
+			auto* ui = RE::UI::GetSingleton();
+			auto  hud = ui ? ui->GetMenu<RE::HUDMenu>() : RE::GPtr<RE::HUDMenu>();
+			if (!hud || a_name.empty()) {
+				return;
+			}
+			for (auto* obj : hud->GetRuntimeData().objects) {
+				auto* notes = obj ? skyrim_cast<RE::HUDNotifications*>(obj) : nullptr;
+				if (!notes) {
+					continue;
+				}
+				for (auto it = notes->queue.begin(); it != notes->queue.end();) {
+					const char* t = it->text.c_str();
+					if (t && std::string_view(t).find(a_name) != std::string_view::npos) {
+						it = notes->queue.erase(it);
+					} else {
+						++it;
+					}
+				}
+			}
+		}
+		void GiveCraftNote(const std::string& a_name, int a_count)
+		{
+			if (!a_name.empty()) {
+				RE::SendHUDMessage::ShowHUDMessage((a_count > 1 ? fmt::format("{} ({})", a_name, a_count) : a_name).c_str());
+			}
+		}
 		int              g_batch = 1;     // how many brewed at once (the same recipe, the same rank)
 		int              g_batchMax = 1;  // as many as the pack holds the ingredients for (up to Potions::kMaxBatch)
 		std::string      g_givenName;
@@ -1538,6 +1569,7 @@ namespace Brew
 			g_batch = std::clamp(g_batch, 1, Potions::MaxBatch(g_brew));
 			Potions::TakeBatch(g_brew, g_batch - 1);
 			g_given = Potions::Give(g_brew, g_result.rank, g_givenName, g_batch);
+			GiveCraftNote(g_givenName, g_batch);
 			// the experience: the extra share for brewing by hand, and the extra potions' own (with their share)
 			{
 				const double share = cfg.xpBonus / 100.0;
@@ -3547,6 +3579,7 @@ namespace Brew
 						Potions::AwardXp(g_brew, g_batch - 1.0);  // (each extra one as the game gives)
 					}
 					spdlog::info("Quick Brew: the game's own {}{}", g_brew.name, g_batch > 1 ? fmt::format(" x{}", g_batch) : std::string());
+					GiveCraftNote(g_brew.name, g_batch);
 					CloseLab();
 					return;
 				case Act::Abandon:
@@ -3556,6 +3589,7 @@ namespace Brew
 					break;
 				case Act::AbandonYes:
 					spdlog::info("Stopped brewing: the game's own {} is kept", g_brew.name);
+					GiveCraftNote(g_brew.name, 1);
 					CloseLab();
 					return;
 				case Act::AbandonNo:
@@ -4533,8 +4567,12 @@ namespace Brew
 			              "Something between the game and the screen (ENB, ReShade, an overlay, frame generation) may be in the way",
 				g_brew.name);
 			RE::SendHUDMessage::ShowHUDMessage("Hearthbrew couldn't draw the lab here, so the game's own potion was kept. See Hearthbrew.log.");
+			GiveCraftNote(g_brew.name, 1);
 			CloseLab();
 			return;
+		}
+		if (g_phase == Phase::Ask || g_phase == Phase::Brewing) {
+			HoldCraftNote(g_brew.name);  // (not once it's served: the served potion's own note is up then)
 		}
 		HandleKeys();
 		if (g_phase == Phase::Brewing && !g_confirm && !g_help) {
