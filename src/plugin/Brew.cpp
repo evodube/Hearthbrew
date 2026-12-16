@@ -329,7 +329,7 @@ namespace Brew
 		}
 		void GiveCraftNote(const std::string& a_name, int a_count)
 		{
-			Potions::PlayCraftSound();
+			Potions::PlayCraftSound(g_brew.potion && g_brew.potion->IsPoison());
 			if (!a_name.empty()) {
 				RE::SendHUDMessage::ShowHUDMessage((a_count > 1 ? fmt::format("{} ({})", a_name, a_count) : a_name).c_str());
 			}
@@ -1432,12 +1432,12 @@ namespace Brew
 			}
 			if (b.ings.size() < 2) {
 				spdlog::warn("Brewed {}, but its ingredients weren't seen: the game's own is kept", b.name);
-				Potions::PlayCraftSound();
+				Potions::PlayCraftSound(b.potion && b.potion->IsPoison());
 				return;
 			}
 			if (!Overlay::InstallInputSink()) {  // (normally in since the game data loaded: this is the last chance)
 				spdlog::error("No input for the lab: the game's own {} is kept", b.name);
-				Potions::PlayCraftSound();
+				Potions::PlayCraftSound(b.potion && b.potion->IsPoison());
 				return;
 			}
 			g_brew = std::move(b);
