@@ -405,15 +405,7 @@ namespace Brew
 		double PanZ() { return L::kPanLow + (L::kPanHigh - L::kPanLow) * g_brazier.Height(); }
 		Vec3   PanAt() { return { L::kBurnerX, L::kBurnerY, PanZ() }; }
 		Vec3   CoalTopAt() { return PanAt() + Vec3{ 0, 0, L::kCoalZ }; }
-		// the burner's air vent: a brass slide on the front of its pot, moved along it (open: more heat)
-		// (on the pot's front right, clear of the grate the bellows blow into: slid round it)
 		constexpr double kGrateT = 0.08;     // the coals' grate: its thickness (the coals lie on its top, at PanAt)
-		constexpr double kDamperA = 0.6435;  // its turn about the burner: facing (0.6, -0.8)
-		Vec3   HandleAt()
-		{
-			const double sl = -0.9 + 1.8 * g_brazier.Height();
-			return { L::kBurnerX + 0.6 * 3.05 + 0.8 * sl, L::kBurnerY - 0.8 * 3.05 + 0.6 * sl, L::kDamperZ };
-		}
 		Vec3   CoalsAt() { return { L::kCoalsX, L::kCoalsY, 0.0 }; }
 		Vec3   CandleAt() { return { L::kCandleX, L::kCandleY, 0.0 }; }
 		Vec3   CandleFlameAt();
@@ -1265,6 +1257,7 @@ namespace Brew
 				Scene::LookOf(P.grateGlow).shadow = false;
 				P.stopper = Ours("Stopper");
 				P.damper = Ours("Damper");
+				Scene::Hide(P.damper, true);  // (the burner's air vent: taken out, the heat left at its middle setting)
 			}
 			// the slop dish under the spout, and the vial (the potion's own bottle)
 			P.slop = KitAdd(Kit::Role::Slop);
@@ -1682,12 +1675,6 @@ namespace Brew
 				return;
 			}
 			// the fire: the pan's handle (wound up and down), the bellows, the taper, the charcoal
-			if (NearScreen(HandleAt(), mx, my, 1.1, 24.0f)) {
-				g_hold = Hold::Pan;
-				g_grabY = mx;  // (slid side to side)
-				g_grabNotch = g_brazier.Notch();
-				return;
-			}
 			if (NearScreen(BellowsBodyAt(), mx, my, 2.0, 30.0f)) {
 				g_hold = Hold::Bellows;
 				PumpBellows();
@@ -3367,7 +3354,6 @@ namespace Brew
 				} else {
 					Scene::Place(P.stopper, at, Quat::Nlerp(RotZ(0.4) * RotY(kPi * 0.5) * Quat{}, Quat{}, k), 1.0f);
 				}
-				Scene::Place(P.damper, HandleAt(), RotZ(kDamperA), 1.0f);
 				// the coals' grate, the coals on it; under it, their glow through its holes (brighter as the air's blown)
 				Scene::Place(P.grate, PanAt() - Vec3{ 0, 0, kGrateT }, {}, 1.0f);
 				Scene::Place(P.grateGlow, PanAt() - Vec3{ 0, 0, kGrateT + 0.3 }, {}, 1.0f);
@@ -3722,9 +3708,6 @@ namespace Brew
 			}
 			if (g_hold == Hold::Mortar) {
 				return Tr("Over an empty dish: let go to tip the powder in");
-			}
-			if (g_hold == Hold::Pan) {
-				return Tr("Slide the burner's air vent open for more heat, shut for less");
 			}
 			if (g_hold == Hold::Coal) {
 				return Tr("Over the grate on top of the burner, under the flask: let go to drop it on");
@@ -4465,7 +4448,6 @@ namespace Brew
 					dl->AddCircle(ImVec2(sx, sy), (std::max)(S(12), static_cast<float>(a_r) * Scene::PixelsPerUnit(a_p)), a_c, 24, 1.5f);
 				}
 			};
-			mark(HandleAt(), 1.1, IM_COL32(255, 200, 80, 200));
 			mark(BellowsBodyAt(), 2.0, IM_COL32(255, 160, 80, 200));
 			mark(TaperRestTip() - Vec3{ 2.4, 0.7, 0 }, 2.6, IM_COL32(255, 240, 160, 200));
 			mark(CoalsAt() + Vec3{ 0, 0, 1.0 }, L::kDishR + 0.6, IM_COL32(160, 160, 160, 200));
