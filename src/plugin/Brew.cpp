@@ -329,6 +329,7 @@ namespace Brew
 		}
 		void GiveCraftNote(const std::string& a_name, int a_count)
 		{
+			Potions::PlayCraftSound();
 			if (!a_name.empty()) {
 				RE::SendHUDMessage::ShowHUDMessage((a_count > 1 ? fmt::format("{} ({})", a_name, a_count) : a_name).c_str());
 			}
@@ -1431,10 +1432,12 @@ namespace Brew
 			}
 			if (b.ings.size() < 2) {
 				spdlog::warn("Brewed {}, but its ingredients weren't seen: the game's own is kept", b.name);
+				Potions::PlayCraftSound();
 				return;
 			}
 			if (!Overlay::InstallInputSink()) {  // (normally in since the game data loaded: this is the last chance)
 				spdlog::error("No input for the lab: the game's own {} is kept", b.name);
+				Potions::PlayCraftSound();
 				return;
 			}
 			g_brew = std::move(b);
@@ -4469,6 +4472,9 @@ namespace Brew
 		public:
 			RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_e, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 			{
+				if (a_e && std::string_view(a_e->menuName.c_str()) == RE::CraftingMenu::MENU_NAME) {
+					Potions::HushCraftSound(a_e->opening);
+				}
 				if (a_e && !a_e->opening && std::string_view(a_e->menuName.c_str()) == RE::CraftingMenu::MENU_NAME) {
 					SKSE::GetTaskInterface()->AddTask([] {
 						std::lock_guard lk(g_mtx);

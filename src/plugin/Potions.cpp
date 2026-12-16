@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 #include "Config.h"
 #include "EspIds.h"
@@ -827,8 +828,90 @@ namespace Potions
 		return dh && dh->LookupModByName(EspIds::kPlugin) && SlotForm(0);
 	}
 
+	namespace
+	{
+		// The game's "potion made" sound: it plays the moment the game brews, before the lab's even open. Hushed while
+		// the crafting menu's open (Hearthbrew on), and played by us when the potion really is made
+		RE::BGSSoundDescriptorForm* g_craftSnd = nullptr;
+		RE::BGSStandardSoundDef*    g_craftDef = nullptr;
+		std::uint16_t               g_craftAtt = 0;
+		std::atomic<bool>           g_craftHushed = false;
+		std::atomic<int>            g_craftGen = 0;
+		constexpr std::uint16_t     kHushed = 10000;  // (100 dB down)
+
+		void FindCraftSound()
+		{
+			auto* dh = RE::TESDataHandler::GetSingleton();
+			if (!dh) {
+				return;
+			}
+			RE::BGSSoundDescriptorForm* craft = nullptr;
+			std::string                 seen;
+			for (auto* f : dh->GetFormArray<RE::BGSSoundDescriptorForm>()) {
+				const char* id = f ? f->GetFormEditorID() : nullptr;
+				if (!id || !*id) {
+					continue;
+				}
+				std::string e = id;
+				std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (e.find("alchemy") == std::string::npos) {
+					continue;
+				}
+				seen += fmt::format(" {} ({:08X})", id, f->GetFormID());
+				if (!craft && (e.find("create") != std::string::npos || e.find("craft") != std::string::npos)) {
+					craft = f;
+				}
+			}
+			spdlog::info("Alchemy sounds:{}", seen.empty() ? " (none named)" : seen);
+			auto* def = craft ? skyrim_cast<RE::BGSStandardSoundDef*>(craft->soundDescriptor) : nullptr;
+			if (!def) {
+				spdlog::warn("The game's potion-made sound wasn't found: it plays as the game brews");
+				return;
+			}
+			g_craftSnd = craft;
+			g_craftDef = def;
+			g_craftAtt = def->soundCharacteristics.staticAttenuation;
+			spdlog::info("The potion-made sound: {} (held back until the lab's done)", craft->GetFormEditorID());
+		}
+	}
+
+	void HushCraftSound(bool a_on)
+	{
+		if (!g_craftDef) {
+			return;
+		}
+		a_on = a_on && Config::Get().enabled;
+		g_craftHushed = a_on;
+		++g_craftGen;
+		g_craftDef->soundCharacteristics.staticAttenuation = a_on ? kHushed : g_craftAtt;
+	}
+
+	void PlayCraftSound()
+	{
+		if (!g_craftSnd || !g_craftDef) {
+			return;
+		}
+		g_craftDef->soundCharacteristics.staticAttenuation = g_craftAtt;
+		if (auto* am = RE::BSAudioManager::GetSingleton()) {
+			am->Play(g_craftSnd->GetFormID());
+		}
+		if (g_craftHushed) {
+			// hushed again once it's had time to start (it's read as it starts)
+			const int gen = ++g_craftGen;
+			std::thread([gen] {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+				SKSE::GetTaskInterface()->AddTask([gen] {
+					if (g_craftGen == gen && g_craftHushed && g_craftDef) {
+						g_craftDef->soundCharacteristics.staticAttenuation = kHushed;
+					}
+				});
+			}).detach();
+		}
+	}
+
 	void OnDataLoaded()
 	{
+		FindCraftSound();
 		if (!EspLoaded()) {
 			spdlog::critical("{} isn't in the load order: potions brewed by hand keep the game's name and strength. Enable it (it's a light plugin).", EspIds::kPlugin);
 		}

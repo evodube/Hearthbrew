@@ -48,6 +48,8 @@ namespace Potions
 	};
 
 	void OnDataLoaded();  // starts watching the alchemy lab
+	void HushCraftSound(bool a_on);  // the game's potion-made sound held back (the crafting menu open, Hearthbrew on)
+	void PlayCraftSound();           // ... and played when the potion really is made
 	void SetOnBrewed(std::function<void()> a_fn);  // called (main thread) a frame after the game brews a potion at a lab
 
 	// The potion the game just brewed at an alchemy lab, and its ingredients; false if there's none waiting
