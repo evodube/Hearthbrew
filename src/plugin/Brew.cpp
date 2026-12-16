@@ -1742,7 +1742,7 @@ namespace Brew
 			// the cork: picked up, carried to the vial's mouth to stopper it
 			if (NearScreen(CorkAt(), mx, my, 1.0, 22.0f)) {
 				if (!CanStopperNow()) {
-					Toast(Tr("Nothing's been distilled into the vial yet"));
+					Toast(Tr("The vial is still empty: collect the clear run first"));
 					return;
 				}
 				g_hold = Hold::Cork;
@@ -3692,22 +3692,22 @@ namespace Brew
 			}
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
 				const auto& in = g_ings[i];
-				const auto text = in.ready ? TrF("The {} (ready in its own bowl)", in.name) :
-				                  in.paste ? TrF("Crush the {} to a paste", in.name) :
-				                  in.Juice() ? TrF("Crush the {} in the green mortar, the juice into a dish", in.name) :
-				                  in.Chops() ? TrF("Chop the {}, then mash it", in.name) : in.Grinds() ? TrF("Grind the {} ({})", in.name, GrindShort(g_flask->At(i).Target())) :
-				                  in.Liquid() ? TrF("The {} into a dish (no grinding)", in.name) :
-				                                TrF("The {} into a dish (a powder already)", in.name);
+				const auto text = in.ready ? TrF("{}: already prepared in its bowl", in.name) :
+				                  in.paste ? TrF("Pound the {} into a paste", in.name) :
+				                  in.Juice() ? TrF("Press the {} in the green mortar and pour the juice into a dish", in.name) :
+				                  in.Chops() ? TrF("Chop the {}, then mash it smooth", in.name) : in.Grinds() ? TrF("Grind the {} ({})", in.name, GrindShort(g_flask->At(i).Target())) :
+				                  in.Liquid() ? TrF("Pour the {} into a dish (no grinding)", in.name) :
+				                                TrF("Tip the {} into a dish (already a powder)", in.name);
 				out.push_back({ text, in.at == Ing::At::Dish });
 			}
-			out.push_back({ Tr("Bring the water to a simmer"), g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
+			out.push_back({ Tr("Warm the water to a gentle simmer"), g_flask->Temp() >= hb::Flask::kSimmerLo - 0.03 || g_flask->AllIn() });
 			for (int i = 0; i < static_cast<int>(g_ings.size()); ++i) {
-				out.push_back({ TrF("A dose of {} into the flask", g_ings[i].name), g_flask->At(i).dosed > 0.85 || (g_flask->HeadOn() && g_flask->At(i).order >= 0) });
+				out.push_back({ TrF("Add a measure of {} to the flask", g_ings[i].name), g_flask->At(i).dosed > 0.85 || (g_flask->HeadOn() && g_flask->At(i).order >= 0) });
 			}
-			out.push_back({ Tr("Let it steep at a simmer"), g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
-			out.push_back({ Tr("Stopper the flask"), g_flask->HeadOn() });
-			out.push_back({ Tr("Distil the clear heart into the vial"), g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
-			out.push_back({ Tr("Stopper the vial (carry the cork to it)"), false });
+			out.push_back({ Tr("Steep at a simmer until the colour deepens"), g_flask->Steeped() >= 0.98 || g_flask->Distilling() });
+			out.push_back({ Tr("Seal the flask with its stopper"), g_flask->HeadOn() });
+			out.push_back({ Tr("Collect the clear middle run in the vial"), g_flask->Done() || g_flask->Run() > hb::Flask::kTails });
+			out.push_back({ Tr("Cork the vial to finish"), false });
 			return out;
 		}
 
@@ -3854,25 +3854,25 @@ namespace Brew
 				return Tr("Keep it at a gentle simmer while it steeps: small bubbles, no boil");
 			}
 			if (!f.HeadOn()) {
-				return Tr("Steeped. Drag the stopper (on the base) up to the flask's mouth to seal it");
+				return Tr("Fully steeped. Lift the stopper from the base and seat it in the flask's mouth");
 			}
 			if (!f.Distilling()) {
-				return Tr("Open the air vent (or pump the bellows) to distil");
+				return Tr("Open the air vent (or work the bellows) to raise the heat and start the run");
 			}
 			if (f.Done()) {
-				return Tr("The flask's run dry. Carry the cork to the vial to stopper it");
+				return Tr("The flask is spent. Carry the cork to the vial and seal it");
 			}
 			const double c = f.Cloudiness();
 			if (f.Run() < hb::Flask::kHeads) {
-				return g_vialUnder ? Tr("Those first drops are cloudy: slide the vial away") : Tr("The first drops are cloudy: let them fall in the slop dish");
+				return g_vialUnder ? Tr("The first drops run cloudy: move the vial aside") : Tr("The first drops run cloudy: let them fall into the slop dish");
 			}
 			if (f.Run() < hb::Flask::kTails && c < 0.05) {
 				if (f.Temp() > hb::Flask::kScorch) {
 					return Tr("Boiling too hard: the drops are muddied. Turn it down a little");
 				}
-				return g_vialUnder ? Tr("Running clear into the vial") : Tr("Running clear: slide the vial under the spout");
+				return g_vialUnder ? Tr("The clear run is filling the vial") : Tr("It's running clear: slide the vial under the spout now");
 			}
-			return g_vialUnder ? Tr("Clouding again: pull the vial away, and carry the cork to it") : Tr("The tails: carry the cork to the vial when you're ready");
+			return g_vialUnder ? Tr("It's clouding again: pull the vial away and cork it") : Tr("Only the cloudy last drops are left: cork the vial when you're ready");
 		}
 
 		bool MenuBtnInk(const char* a_id, const std::string& a_label, float a_cx, float a_y, bool a_enabled)
@@ -4321,7 +4321,7 @@ namespace Brew
 				N_("Heat: drag lumps of charcoal onto the grate on top of the burner (under the flask) and light them, with the taper (its tip in the candle's flame, then over the coals). Slide the brass air vent on the burner's pot open for more heat, shut for less; pump the bellows for a quick flare (the air comes up through the grate). The coals burn down: add more as it goes. Read the water: small bubbles are a simmer, a roil is a boil."),
 				N_("Measure: carry a dish over the flask's neck to pour. About two thirds of a dish is one dose. Hardest first, each once the last has gone into the water. Not into cold water."),
 				N_("Steep: keep it at a simmer while its colour deepens."),
-				N_("Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear part only. Too much flame muddies it."),
+				N_("Distil: drag the stopper lying on the base up to the flask's mouth to seal it, and bring up the heat. The first drops are cloudy, then clear, then cloudy again: slide the vial under the spout for the clear middle run only. Too much flame muddies it."),
 				N_("Stopper the vial when you're done: carry the cork beside it to the vial's mouth (or use the button). The potion is named for how well it went: Failed, Apprentice, Adept, Expert or Master."),
 			};
 			const float              w = S(600);
