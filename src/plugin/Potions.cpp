@@ -1112,6 +1112,27 @@ namespace Potions
 		}
 	}
 
+	namespace
+	{
+		// A potion's or a poison's bottle, by its model's path (not a drink's: a wine bottle, a mead jug)
+		bool PotionBottle(const char* a_model)
+		{
+			std::string m = a_model ? a_model : "";
+			std::transform(m.begin(), m.end(), m.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			for (const char* no : { "wine", "mead", "beer", "ale\\", "ale0", "skooma", "food", "drink", "milk", "tea0", "jug", "tankard", "mug" }) {
+				if (m.find(no) != std::string::npos) {
+					return false;
+				}
+			}
+			for (const char* yes : { "potion", "poison", "philter", "philtre", "elixir", "draught", "tonic", "vial", "flask" }) {
+				if (m.find(yes) != std::string::npos) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
 	std::string BottleFor(const RE::AlchemyItem* a_potion)
 	{
 		if (!a_potion) {
@@ -1135,6 +1156,9 @@ namespace Potions
 					}
 					if (auto* file = p->GetFile(0); file && _stricmp(file->GetFilename().data(), "Hearthbrew.esp") == 0) {
 						continue;  // (our own: brewed ones)
+					}
+					if (!PotionBottle(p->GetModel())) {
+						continue;  // (a drink not marked as food: wine, mead, skooma ... in its own bottle)
 					}
 					auto* top = const_cast<RE::AlchemyItem*>(p)->GetCostliestEffectItem();
 					if (!top || !top->baseEffect) {
