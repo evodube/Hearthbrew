@@ -94,6 +94,60 @@ namespace Potions
 
 		using AlchemySub = RE::CraftingSubMenus::CraftingSubMenus::AlchemyMenu;  // (the header nests its namespace twice)
 
+		// The alchemy menu isn't told when a batch takes its extra ingredients: its counts (and the list the player sees)
+		// put right from the pack, and the list redrawn
+		void RefreshAlchemyList(const std::vector<RE::TESBoundObject*>& a_taken)
+		{
+			auto* ui = RE::UI::GetSingleton();
+			auto  menu = ui ? ui->GetMenu<RE::CraftingMenu>() : RE::GPtr<RE::CraftingMenu>();
+			auto* sub = menu ? menu->GetCraftingSubMenu() : nullptr;
+			auto* alch = sub ? skyrim_cast<AlchemySub*>(sub) : nullptr;
+			auto* pc = RE::PlayerCharacter::GetSingleton();
+			if (!alch || !pc) {
+				return;
+			}
+			const auto counts = pc->GetInventoryCounts();
+			auto&      list = alch->entryList;
+			const bool gfx = list.IsArray();
+			const auto n = gfx ? list.GetArraySize() : 0u;
+			int        fixed = 0;
+			for (std::uint32_t i = 0; i < alch->ingredientEntries.size(); ++i) {
+				auto* data = alch->ingredientEntries[i].ingredient;
+				auto* obj = data ? data->object : nullptr;
+				if (!obj || std::find(a_taken.begin(), a_taken.end(), obj) == a_taken.end()) {
+					continue;
+				}
+				const auto it = counts.find(obj);
+				const int  have = it == counts.end() ? 0 : (std::max)(0, it->second);
+				data->countDelta = have;
+				// its line in the list: the same place, checked by its name (else looked for)
+				const char* name = obj->GetName() ? obj->GetName() : "";
+				auto        named = [&](std::uint32_t a_i) {
+                    RE::GFxValue e, t;
+                    if (!list.GetElement(a_i, &e) || !e.IsObject() || !e.GetMember("text", &t) || !t.IsString()) {
+                        return false;
+                    }
+                    return std::string_view(t.GetString()).starts_with(name);
+				};
+				std::uint32_t at = i < n && named(i) ? i : n;
+				for (std::uint32_t j = 0; at == n && j < n; ++j) {
+					if (named(j)) {
+						at = j;
+					}
+				}
+				if (at < n) {
+					RE::GFxValue e;
+					list.GetElement(at, &e);
+					e.SetMember("count", RE::GFxValue(static_cast<double>(have)));
+					++fixed;
+				}
+			}
+			if (fixed > 0) {
+				alch->itemList.Invoke("InvalidateData");
+			}
+			spdlog::info("  the alchemy list's counts put right for {} of {} ingredient(s)", fixed, a_taken.size());
+		}
+
 		void NotePicked()
 		{
 			auto* ui = RE::UI::GetSingleton();
@@ -1118,6 +1172,15 @@ namespace Potions
 			}
 		}
 		g_taking = false;
+		{
+			std::vector<RE::TESBoundObject*> taken;
+			for (const auto& in : a_brew.ings) {
+				if (in.form) {
+					taken.push_back(in.form);
+				}
+			}
+			RefreshAlchemyList(taken);
+		}
 		std::lock_guard lk(g_mtx);
 		for (const auto& in : a_brew.ings) {
 			if (in.form) {
