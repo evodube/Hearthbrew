@@ -104,6 +104,7 @@ namespace Potions
 			auto* alch = sub ? skyrim_cast<AlchemySub*>(sub) : nullptr;
 			auto* pc = RE::PlayerCharacter::GetSingleton();
 			if (!alch || !pc) {
+				spdlog::info("  alchemy list: not refreshed ({})", !menu ? "the crafting menu isn't open" : !alch ? "not the alchemy menu" : "no player");
 				return;
 			}
 			const auto counts = pc->GetInventoryCounts();
@@ -111,6 +112,7 @@ namespace Potions
 			const bool gfx = list.IsArray();
 			const auto n = gfx ? list.GetArraySize() : 0u;
 			int        fixed = 0;
+			spdlog::info("  alchemy list: {} ingredient entries, the list shown has {} lines{}", alch->ingredientEntries.size(), n, gfx ? "" : " (not an array: the list can't be redrawn)");
 			for (std::uint32_t i = 0; i < alch->ingredientEntries.size(); ++i) {
 				auto* data = alch->ingredientEntries[i].ingredient;
 				auto* obj = data ? data->object : nullptr;
@@ -119,6 +121,7 @@ namespace Potions
 				}
 				const auto it = counts.find(obj);
 				const int  have = it == counts.end() ? 0 : (std::max)(0, it->second);
+				const int  was = data->countDelta;
 				data->countDelta = have;
 				// its line in the list: the same place, checked by its name (else looked for)
 				const char* name = obj->GetName() ? obj->GetName() : "";
@@ -135,17 +138,25 @@ namespace Potions
 						at = j;
 					}
 				}
+				std::string shown = "no line found";
 				if (at < n) {
-					RE::GFxValue e;
+					RE::GFxValue e, c, t;
 					list.GetElement(at, &e);
-					e.SetMember("count", RE::GFxValue(static_cast<double>(have)));
-					++fixed;
+					const std::string text = e.GetMember("text", &t) && t.IsString() ? t.GetString() : "?";
+					const std::string before = e.GetMember("count", &c) && c.IsNumber() ? fmt::format("{}", c.GetNumber()) : "none";
+					const bool        set = e.SetMember("count", RE::GFxValue(static_cast<double>(have)));
+					shown = fmt::format("line {} '{}': count {} -> {}{}", at, text, before, have, set ? "" : " (couldn't set)");
+					if (set) {
+						++fixed;
+					}
 				}
+				spdlog::info("    {}: in the pack {}, the menu had {}; {}", name, have, was, shown);
 			}
+			bool redrawn = false;
 			if (fixed > 0) {
-				alch->itemList.Invoke("InvalidateData");
+				redrawn = alch->itemList.IsObject() && alch->itemList.Invoke("InvalidateData");
 			}
-			spdlog::info("  the alchemy list's counts put right for {} of {} ingredient(s)", fixed, a_taken.size());
+			spdlog::info("  alchemy list: counts put right for {} of {} ingredient(s), {}", fixed, a_taken.size(), redrawn ? "redrawn" : fixed > 0 ? "NOT redrawn (the list has no InvalidateData)" : "nothing to redraw");
 		}
 
 		void NotePicked()
@@ -1006,6 +1017,15 @@ namespace Potions
 					gone = p->GetName() ? p->GetName() : "an ingredient";
 					break;
 				}
+			}
+			{
+				std::string owed;
+				for (const auto& [f, k] : g_owed) {
+					const auto c = counts.find(f);
+					owed += fmt::format(" {} (batch took {}, {} in the pack{})", f->GetName() ? f->GetName() : "?", k, c == counts.end() ? 0 : c->second,
+						std::find(g_used.begin(), g_used.end(), f) != g_used.end() ? ", taken for this brew" : "");
+				}
+				spdlog::info("  after a batch, brewing again:{}", owed);
 			}
 			if (!gone.empty()) {
 				auto* potion = g_waiting;
