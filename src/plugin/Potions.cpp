@@ -24,6 +24,10 @@ namespace Potions
 		// what's ticked in the alchemy menu as it brews: the ingredients when they don't leave the pack the usual way
 		// (a mod that brews from nearby chests, or takes them some other way)
 		std::vector<RE::TESBoundObject*> g_picked;
+		// ingredients taken for a batch's extra potions while the alchemy menu's open: its list still counts them
+		// (it isn't told), so the game would let them be brewed again, from nothing
+		std::unordered_map<RE::TESBoundObject*, int> g_owed;
+		bool                                         g_taking = false;  // (our own taking: not the game brewing)
 		// the brew just taken: its crafting and pack events can come a few frames apart, and the second isn't a new brew
 		RE::AlchemyItem*                      g_lastTaken = nullptr;
 		std::chrono::steady_clock::time_point g_lastTakenAt{};
@@ -342,6 +346,9 @@ namespace Potions
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				if (a_e->oldContainer == kPlayer && a_e->newContainer == 0) {
+					if (g_taking) {
+						return RE::BSEventNotifyControl::kContinue;
+					}
 					NotePicked();
 					if (auto* used = Usable(form)) {
 						std::lock_guard lk(g_mtx);
@@ -868,6 +875,10 @@ namespace Potions
 
 	void HushCraftSound(bool a_on)
 	{
+		{
+			std::lock_guard lk(g_mtx);
+			g_owed.clear();  // (the menu opening or closing: its list made afresh from the pack)
+		}
 		a_on = a_on && Config::Get().enabled;
 		g_craftHushed = a_on;
 		++g_craftGen;
@@ -925,6 +936,35 @@ namespace Potions
 			g_used.clear();
 			g_picked.clear();
 			return false;
+		}
+		// brewed from ingredients a batch already used up (the menu still listed them): nothing was taken for it, so
+		// the potion goes back
+		if (!g_owed.empty()) {
+			auto*      pc = RE::PlayerCharacter::GetSingleton();
+			const auto counts = pc ? pc->GetInventoryCounts() : RE::TESObjectREFR::InventoryCountMap{};
+			std::string gone;
+			for (auto* p : g_picked) {
+				if (!p || !p->Is(RE::FormType::Ingredient) || !g_owed.contains(p) || std::find(g_used.begin(), g_used.end(), p) != g_used.end()) {
+					continue;
+				}
+				const auto it = counts.find(p);
+				if (it == counts.end() || it->second <= 0) {
+					gone = p->GetName() ? p->GetName() : "an ingredient";
+					break;
+				}
+			}
+			if (!gone.empty()) {
+				auto* potion = g_waiting;
+				g_waiting = nullptr;
+				g_used.clear();
+				g_picked.clear();
+				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && potion) {
+					player->RemoveItem(potion, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+				}
+				spdlog::info("Brewed {} from {} the last batch already used up: taken back", potion && potion->GetName() ? potion->GetName() : "a potion", gone);
+				RE::SendHUDMessage::ShowHUDMessage(TrF("Out of {}: the last batch used it up", gone).c_str());
+				return false;
+			}
 		}
 		if (g_used.size() < 2 && g_picked.size() >= 2) {
 			spdlog::info("  (the ingredients didn't leave the pack the usual way: taken from what was ticked in the alchemy menu)");
@@ -1071,9 +1111,18 @@ namespace Potions
 		if (!pc || a_extra <= 0) {
 			return;
 		}
+		g_taking = true;
 		for (const auto& in : a_brew.ings) {
 			if (in.form) {
 				pc->RemoveItem(in.form, a_extra, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+			}
+		}
+		g_taking = false;
+		std::lock_guard lk(g_mtx);
+		for (const auto& in : a_brew.ings) {
+			if (in.form) {
+				g_owed[in.form] += a_extra;
+				std::erase(g_used, in.form);
 			}
 		}
 		spdlog::info("Brewing {} more at once: the ingredients for them taken", a_extra);
