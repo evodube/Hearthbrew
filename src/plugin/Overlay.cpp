@@ -621,16 +621,50 @@ namespace Overlay
 		if (g_sc) {
 			return true;
 		}
+		static bool s_saidDesc = false, s_saidDev = false;
 		DXGI_SWAP_CHAIN_DESC desc{};
 		if (!sc || FAILED(sc->GetDesc(&desc)) || !desc.OutputWindow) {
-			spdlog::error("Couldn't attach to the swap chain: no description");
+			if (!s_saidDesc) {
+				s_saidDesc = true;
+				spdlog::error("Couldn't attach to the swap chain: no description");
+			}
 			return false;
 		}
 		if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_dev))) || !g_dev) {
-			spdlog::error("Couldn't attach to the swap chain: no Direct3D 11 device");
-			return false;
+			// a swap chain that isn't Direct3D 11's own (frame generation or an upscaler presenting through Direct3D
+			// 12, a wrapper): the game's own device and swap chain taken from its renderer instead
+			g_dev = nullptr;
+			auto*           renderer = RE::BSGraphics::Renderer::GetSingleton();
+			ID3D11Device*        dev = nullptr;
+			ID3D11DeviceContext* ctx = nullptr;
+			IDXGISwapChain*      own = nullptr;
+			if (renderer) {
+				auto& rd = renderer->GetRuntimeData();
+				dev = reinterpret_cast<ID3D11Device*>(rd.forwarder);
+				ctx = reinterpret_cast<ID3D11DeviceContext*>(rd.context);
+				own = reinterpret_cast<IDXGISwapChain*>(rd.renderWindows[0].swapChain);
+			}
+			DXGI_SWAP_CHAIN_DESC od{};
+			if (!dev || !ctx || !own || FAILED(own->GetDesc(&od)) || !od.OutputWindow) {
+				if (!s_saidDev) {
+					s_saidDev = true;
+					spdlog::error("Couldn't attach to the swap chain: no Direct3D 11 device, and none from the game's renderer");
+				}
+				return false;
+			}
+			if (!s_saidDev) {
+				s_saidDev = true;
+				spdlog::warn("The swap chain presented isn't Direct3D 11's own (frame generation or an upscaler?): the lab uses the game's renderer");
+			}
+			dev->AddRef();
+			ctx->AddRef();
+			g_dev = dev;
+			g_ctx = ctx;
+			sc = own;
+			desc = od;
+		} else {
+			g_dev->GetImmediateContext(&g_ctx);
 		}
-		g_dev->GetImmediateContext(&g_ctx);
 		g_sc = sc;
 		g_hwnd = desc.OutputWindow;
 		g_screenW = static_cast<float>(desc.BufferDesc.Width);

@@ -58,6 +58,7 @@ namespace
 	// ------------------------------------------------------------------ Present hook (as in Hearthsworn)
 	using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
 	PresentFn         g_originalPresent = nullptr;
+	void**            g_vtable1 = nullptr;
 	PresentFn         g_originalPresent2 = nullptr;  // (a second swap chain's, if the game's was swapped for another)
 	void**            g_vtable2 = nullptr;
 	std::atomic<bool> g_presentDisabled{ false };
@@ -107,12 +108,22 @@ namespace
 			spdlog::error("VirtualProtect failed ({})", ::GetLastError());
 			return false;
 		}
+		if (vtable == g_vtable1 || vtable == g_vtable2) {
+			// hooked over by another mod since: hooking it again would call round in a circle (theirs calls ours)
+			::VirtualProtect(&vtable[8], sizeof(void*), old, &old);
+			spdlog::warn("  Present was hooked over by {} after us: left as it is", ModuleOf(vtable[8]));
+			return true;
+		}
 		if (!g_originalPresent) {
+			g_vtable1 = vtable;
 			g_originalPresent = reinterpret_cast<PresentFn>(vtable[8]);
-		} else {
+		} else if (!g_vtable2) {
 			// a second swap chain (the game's was replaced after we hooked it): its own Present kept apart
 			g_vtable2 = vtable;
 			g_originalPresent2 = reinterpret_cast<PresentFn>(vtable[8]);
+		} else {
+			::VirtualProtect(&vtable[8], sizeof(void*), old, &old);
+			return false;
 		}
 		spdlog::info("  the game's Present is in {}", ModuleOf(vtable[8]));
 		vtable[8] = reinterpret_cast<void*>(&HookedPresent);
