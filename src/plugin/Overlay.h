@@ -36,6 +36,9 @@ namespace Overlay
 
 	bool InstallInputSink();
 	void OnPresent(IDXGISwapChain* a_swapChain);
+	bool AttachTo(IDXGISwapChain* a_swapChain);  // the lab's Direct3D: from Present, or the game's renderer
+	bool Attached();
+	void PresentFallback();  // (main.cpp) nothing from Present when the lab opens: hooked again, attached directly
 	void OnMenuDisplay();     // from the lab menu's turn in the interface's drawing
 	bool GameFocused();       // the game's window in front (not alt-tabbed away)
 	float SecondsSinceDrawn();  // since the lab last drew a frame (counted from its opening)

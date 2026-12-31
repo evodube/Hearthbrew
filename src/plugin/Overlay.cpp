@@ -616,22 +616,35 @@ namespace Overlay
 		return true;
 	}
 
+	bool AttachTo(IDXGISwapChain* sc)
+	{
+		if (g_sc) {
+			return true;
+		}
+		DXGI_SWAP_CHAIN_DESC desc{};
+		if (!sc || FAILED(sc->GetDesc(&desc)) || !desc.OutputWindow) {
+			spdlog::error("Couldn't attach to the swap chain: no description");
+			return false;
+		}
+		if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_dev))) || !g_dev) {
+			spdlog::error("Couldn't attach to the swap chain: no Direct3D 11 device");
+			return false;
+		}
+		g_dev->GetImmediateContext(&g_ctx);
+		g_sc = sc;
+		g_hwnd = desc.OutputWindow;
+		g_screenW = static_cast<float>(desc.BufferDesc.Width);
+		g_screenH = static_cast<float>(desc.BufferDesc.Height);
+		spdlog::info("Attached to the game's swap chain ({}x{})", desc.BufferDesc.Width, desc.BufferDesc.Height);
+		return true;
+	}
+
+	bool Attached() { return g_sc != nullptr; }
+
 	void OnPresent(IDXGISwapChain* sc)
 	{
-		if (!g_sc) {
-			DXGI_SWAP_CHAIN_DESC desc{};
-			if (FAILED(sc->GetDesc(&desc)) || !desc.OutputWindow) {
-				return;
-			}
-			if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_dev))) || !g_dev) {
-				return;
-			}
-			g_dev->GetImmediateContext(&g_ctx);
-			g_sc = sc;
-			g_hwnd = desc.OutputWindow;
-			g_screenW = static_cast<float>(desc.BufferDesc.Width);
-			g_screenH = static_cast<float>(desc.BufferDesc.Height);
-			spdlog::info("Attached to the game's swap chain ({}x{})", desc.BufferDesc.Width, desc.BufferDesc.Height);
+		if (!g_sc && !AttachTo(sc)) {
+			return;
 		}
 		if (sc != g_sc) {
 			return;

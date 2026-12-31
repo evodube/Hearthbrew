@@ -1435,6 +1435,9 @@ namespace Brew
 				Potions::PlayCraftSound(b.potion && b.potion->IsPoison());
 				return;
 			}
+			if (!Overlay::Attached()) {
+				Overlay::PresentFallback();
+			}
 			if (!Overlay::InstallInputSink()) {  // (normally in since the game data loaded: this is the last chance)
 				spdlog::error("No input for the lab: the game's own {} is kept", b.name);
 				Potions::PlayCraftSound(b.potion && b.potion->IsPoison());

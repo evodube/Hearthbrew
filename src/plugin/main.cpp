@@ -58,6 +58,8 @@ namespace
 	// ------------------------------------------------------------------ Present hook (as in Hearthsworn)
 	using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
 	PresentFn         g_originalPresent = nullptr;
+	PresentFn         g_originalPresent2 = nullptr;  // (a second swap chain's, if the game's was swapped for another)
+	void**            g_vtable2 = nullptr;
 	std::atomic<bool> g_presentDisabled{ false };
 
 	void SafeOnPresent(IDXGISwapChain* a_sc)
@@ -74,7 +76,24 @@ namespace
 		if (!g_presentDisabled) {
 			SafeOnPresent(a_sc);
 		}
+		if (g_vtable2 && *reinterpret_cast<void***>(a_sc) == g_vtable2) {
+			return g_originalPresent2(a_sc, a_sync, a_flags);
+		}
 		return g_originalPresent(a_sc, a_sync, a_flags);
+	}
+
+	// which module a function lives in (for the log)
+	std::string ModuleOf(const void* a_fn)
+	{
+		HMODULE m = nullptr;
+		if (!a_fn || !::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_fn), &m)) {
+			return "unknown";
+		}
+		char path[MAX_PATH]{};
+		::GetModuleFileNameA(m, path, MAX_PATH);
+		const std::string_view v(path);
+		const auto             slash = v.find_last_of("\\/");
+		return std::string(slash == std::string_view::npos ? v : v.substr(slash + 1));
 	}
 
 	bool PatchPresentSlot(IDXGISwapChain* a_sc)
@@ -88,7 +107,14 @@ namespace
 			spdlog::error("VirtualProtect failed ({})", ::GetLastError());
 			return false;
 		}
-		g_originalPresent = reinterpret_cast<PresentFn>(vtable[8]);
+		if (!g_originalPresent) {
+			g_originalPresent = reinterpret_cast<PresentFn>(vtable[8]);
+		} else {
+			// a second swap chain (the game's was replaced after we hooked it): its own Present kept apart
+			g_vtable2 = vtable;
+			g_originalPresent2 = reinterpret_cast<PresentFn>(vtable[8]);
+		}
+		spdlog::info("  the game's Present is in {}", ModuleOf(vtable[8]));
 		vtable[8] = reinterpret_cast<void*>(&HookedPresent);
 		::VirtualProtect(&vtable[8], sizeof(void*), old, &old);
 		return true;
@@ -105,6 +131,42 @@ namespace
 		}
 	}
 
+	IDXGISwapChain* GameSwapChain()
+	{
+		__try {
+			auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+			return renderer ? reinterpret_cast<IDXGISwapChain*>(renderer->GetRuntimeData().renderWindows[0].swapChain) : nullptr;
+		} __except (Overlay::SehFilter(GetExceptionInformation(), "GameSwapChain")) {
+			return nullptr;
+		}
+	}
+}
+
+namespace Overlay
+{
+	// The lab opening with nothing from Present yet (another mod's frame generation, upscaler or overlay replaced the
+	// swap chain, or calls Present its own way): hooked again, and the lab attached to the game's renderer directly
+	// so it can still draw inside the interface
+	void PresentFallback()
+	{
+		auto* sc = GameSwapChain();
+		if (!sc) {
+			spdlog::error("Nothing from Present, and the game has no swap chain to attach to");
+			return;
+		}
+		auto** vtable = *reinterpret_cast<void***>(sc);
+		const bool ours = vtable[8] == reinterpret_cast<void*>(&HookedPresent);
+		spdlog::warn("Nothing from Present yet: the game's swap chain {}; its Present {} ({})", static_cast<void*>(sc),
+			ours ? "is still hooked, but never called" : "isn't ours any more", ModuleOf(vtable[8]));
+		if (!ours) {
+			PatchPresentSlot(sc);
+		}
+		AttachTo(sc);
+	}
+}
+
+namespace
+{
 	void OnMessage(SKSE::MessagingInterface::Message* a_msg)
 	{
 		switch (a_msg->type) {
