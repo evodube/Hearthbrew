@@ -1,0 +1,21 @@
+
+  CommonLibSSE.vcxproj -> D:\a\Hearthbrew\Hearthbrew\build\extern\CommonLibSSE-NG\Release\CommonLibSSE.lib
+  cmake_pch.cxx
+  __HearthbrewPlugin.cpp
+  Audio.cpp
+  Brew.cpp
+  Config.cpp
+  Kit.cpp
+  Lang.cpp
+  Menu.cpp
+  Overlay.cpp
+  Potions.cpp
+  Render3D.cpp
+  Scene.cpp
+  SteamOverlay.cpp
+  Ui.cpp
+  main.cpp
+  Generating Code...
+  Lab.cpp
+     Creating library D:/a/Hearthbrew/Hearthbrew/build/Release/Hearthbrew.lib and object D:/a/Hearthbrew/Hearthbrew/build/Release/Hearthbrew.exp
+  Hearthbrew.vcxproj -> D:\a\Hearthbrew\Hearthbrew\build\Release\Hearthbrew.dll
